@@ -963,3 +963,107 @@ window.__ydTest.social = async () => {
   mpUserId = null;
   return list;
 };
+
+// ── 단계 chatside: 채팅 사이드바(플레이어 / 채팅 탭, #89, 270×380 → 열면 410) ──
+window.__ydTest.chatside = async () => {
+  const { $, collector, key, fits, sizeOf } = window.__ydT;
+  const { list, check } = collector();
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const vis = (sel) => { const el = $(sel); return !!el && !el.classList.contains('hidden') && el.offsetParent !== null; };
+  const saved = { rpc, channel: mpChannel };
+  const rpcCalls = [];
+  rpc = async (name, p) => { rpcCalls.push(name); return null; };
+  const sent = [];
+  mpChannel = { send: (m) => { sent.push(m); return Promise.resolve('ok'); } };
+  mpUserId = 'u-me';
+  mpPlayers = [
+    { id: 'p0', userId: 'u-me', seat: 0, displayName: '나', isHost: true, connected: true, scorecard: { scores: {} } },
+    { id: 'p1', userId: 'u-op', seat: 1, displayName: '상대', isHost: false, connected: true, scorecard: { scores: { ones: 3 } } },
+  ];
+  recomputeMySeat();
+  mpMessages = []; mpChatSeen = 0;
+  mpRoom = { id: 'c1', code: 'CHAT01', status: 'playing', helperAllowed: false, rulePreset: 'default', maxPlayers: 4, hostId: 'u-me', currentSeat: 0, round: 3, dice: [2, 3, 3, 5, 6], held: [false, false, false, false, false], rollsUsed: 1, winnerSeat: null, isTie: false };
+  showScreen('mp-game');
+  renderMpGame();
+
+  // 1) 게임: 💬 → 채팅 탭 사이드바, 게임판은 그대로 보임
+  $('#mp-chat-open-g').click();
+  await wait(350);
+  check('💬 → 사이드바(채팅 탭) 열림', vis('#mp-side') && vis('#mp-chat') && !vis('#mp-side-players'));
+  const die = $('#mp-dice .die'), dr = die.getBoundingClientRect();
+  check('채팅 열어도 게임판이 안 가려짐(주사위 히트 테스트)', die.contains(document.elementFromPoint(dr.left + dr.width / 2, dr.top + dr.height / 2)));
+  check('사이드바가 게임 화면 안에 있음', $('#mp-side').parentElement === $('#mp-game'));
+  check('창 폭 넓어짐(410)', innerWidth >= 400, innerWidth);
+  check('사이드바 연 상태 스크롤 없음', fits(), sizeOf());
+  check('채팅 입력란에 포커스', document.activeElement === $('#mp-chat-text'));
+
+  // 2) 입력 중엔 게임 키 대신 글자 입력, Enter 로 보내기
+  key('Digit1', '1');
+  check('입력 중 1 키는 보관 안 함', rpcCalls.length === 0 && mpRoom.held.every((h) => !h), JSON.stringify(rpcCalls));
+  $('#mp-chat-text').value = '안녕';
+  key('Enter', 'Enter');
+  check('Enter → 채팅 보냄', sent.length === 1 && sent[0].event === 'chat' && sent[0].payload.text === '안녕', JSON.stringify(sent));
+  // 3) Esc → 입력만 끝내고 사이드바는 유지, 그 뒤엔 게임 키 동작
+  key('Escape', 'Escape');
+  check('Esc → 입력 끝, 사이드바 유지', document.activeElement !== $('#mp-chat-text') && vis('#mp-side') && vis('#mp-chat'));
+  key('Digit1', '1');
+  await wait(20);
+  check('입력 끝난 뒤 1 키 → 보관(set_held)', rpcCalls.includes('set_held') && mpRoom.held[0] === true, JSON.stringify(rpcCalls));
+  key('Slash', '?');
+  check('채팅 탭 열린 채 ? → 단축키 도움말', !$('#keys-help').classList.contains('hidden'));
+  key('Escape', 'Escape');
+
+  // 4) 백틱 → 플레이어 탭으로 전환, 한 번 더 → 닫힘
+  key('Backquote', '`');
+  check('백틱 → 플레이어 탭', vis('#mp-side') && vis('#mp-side-players') && !vis('#mp-chat'));
+  check('플레이어 탭에 플레이어 목록', !!$('#mp-side-players') && $('#mp-side-players').querySelectorAll('.mp-prow').length === 2);
+  key('Backquote', '`');
+  await wait(350);
+  check('백틱 다시 → 사이드바 닫힘', !vis('#mp-side'));
+  check('닫으면 창 폭 복귀 요청(yd-side false)', window.__ydSideReq === false, window.__ydSideReq);
+
+  // 5) 닫혀 있을 때 온 메시지는 💬 배지, 채팅 탭을 열면 읽음
+  onChatMessage({ userId: 'u-op', displayName: '상대', text: '빨리', ts: Date.now() });
+  const badge = $('#mp-chat-open-g .mp-chat-badge');
+  check('닫힌 동안 새 메시지 → 💬 배지 1', !badge.classList.contains('hidden') && badge.textContent === '1', badge.textContent);
+  $('#mp-chat-open-g').click();
+  check('채팅 탭 열면 배지 사라짐', badge.classList.contains('hidden'));
+  check('받은 메시지 표시', $('#mp-chat-msgs').textContent.includes('빨리'));
+  $('#mp-chat-open-g').click();
+  check('💬 다시 → 닫힘', !vis('#mp-side'));
+
+  // 6) 대기실: 채팅 탭만, 사이드바가 대기실 화면 안으로
+  mpRoom = { ...mpRoom, status: 'lobby', currentSeat: null, dice: [], held: [], rollsUsed: 0 };
+  showScreen('mp-lobby');
+  renderLobby();
+  $('#mp-chat-open-l').click();
+  await wait(350);
+  check('대기실 💬 → 채팅 사이드바', vis('#mp-side') && vis('#mp-chat'));
+  check('대기실엔 플레이어 탭 버튼 없음', !vis('#mp-tab-players'));
+  check('사이드바가 대기실 화면 안에 있음', $('#mp-side').parentElement === $('#mp-lobby'));
+  check('대기실 사이드바 스크롤 없음', fits(), sizeOf());
+  // 7) 채팅 연 채로 게임 시작 → 사이드바 유지, 게임 화면으로 이동
+  key('Escape', 'Escape');
+  mpRoom = { ...mpRoom, status: 'playing', currentSeat: 1, round: 0, dice: [1, 1, 2, 3, 4], held: [false, false, false, false, false], rollsUsed: 1 };
+  showScreen('mp-game');
+  renderMpGame();
+  check('게임 시작해도 채팅 사이드바 유지', vis('#mp-side') && vis('#mp-chat') && $('#mp-side').parentElement === $('#mp-game'));
+  check('게임에선 플레이어 탭 버튼 보임', vis('#mp-tab-players'));
+  // 8) 플레이어 탭 연 채로 대기실로 → 닫힘
+  if ($('#mp-tab-players')) $('#mp-tab-players').click();
+  check('탭 클릭 → 플레이어 탭', vis('#mp-side-players') && !vis('#mp-chat'));
+  mpRoom = { ...mpRoom, status: 'lobby' };
+  showScreen('mp-lobby');
+  check('플레이어 탭 연 채 대기실로 → 닫힘', !vis('#mp-side'));
+  // 9) 솔로로 가면 닫힘
+  $('#mp-chat-open-l').click();
+  enterSolo();
+  await wait(350);
+  check('솔로로 가면 사이드바 닫힘, 폭 복귀 요청', !vis('#mp-side') && window.__ydSideReq === false, window.__ydSideReq);
+
+  // 정리
+  rpc = saved.rpc; mpChannel = saved.channel;
+  mpRoom = null; mpPlayers = []; mySeat = null; mpUserId = null; mpMessages = []; mpChatSeen = 0;
+  showScreen('mp-lobby');
+  return list;
+};

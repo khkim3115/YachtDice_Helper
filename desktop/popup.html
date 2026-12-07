@@ -196,7 +196,7 @@
       .hidden { display: none !important; }
       #mp { height: 100vh; position: relative; }
       .mp-screen { height: 100vh; }
-      #mp-lobby { display: flex; flex-direction: column; height: 100vh; padding: 7px 8px 8px; gap: 6px; }
+      #mp-lobby { display: flex; height: 100vh; padding: 7px 8px 8px; gap: 6px; } /* 본문(.mp-main) + 사이드바(#89) */
       .mp-form { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
       .mp-or { text-align: center; font-size: 10px; color: var(--mut); margin: 2px 0; }
       .mp-code-row { font-size: 12px; color: var(--txt); text-align: center; margin-top: 2px; }
@@ -208,7 +208,12 @@
       .mp-hint { font-size: 9px; color: var(--mut); }
       #mp-game { display: flex; gap: 6px; height: 100vh; padding: 7px 8px 8px; }
       .mp-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-      .mp-side { flex: 0 0 130px; border-left: 1px solid var(--line); padding-left: 6px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+      .mp-side { flex: 0 0 130px; border-left: 1px solid var(--line); padding-left: 6px; display: flex; flex-direction: column; gap: 5px; overflow: hidden; }
+      /* 사이드바 탭(#89): 플레이어 / 채팅 */
+      .mp-tabs { display: flex; gap: 3px; flex: none; }
+      .mp-tab { position: relative; flex: 1 1 0; border: 1px solid var(--line); background: var(--panel2); color: var(--mut); border-radius: 4px; font-size: 9.5px; font-weight: 600; padding: 3px 0; cursor: pointer; }
+      .mp-tab.on { color: var(--txt); background: var(--panel3); border-color: var(--hold); }
+      .mp-pane { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
       .mp-side .ph { font-size: 9px; color: var(--mut); text-transform: uppercase; letter-spacing: 0.3px; margin-bottom: 2px; }
       .mp-prow { display: grid; grid-template-columns: 1fr auto; gap: 4px; align-items: center; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); padding: 4px 6px; font-size: 10.5px; cursor: pointer; }
       .mp-prow.turn { border-color: var(--hold); background: var(--panel2); }
@@ -231,7 +236,7 @@
       /* 채팅(전체 화면 오버레이; broadcast, 웹과 동일 채널/이벤트/payload) */
       .mp-chat-toggle { position: relative; }
       .mp-chat-badge { position: absolute; top: -3px; right: -3px; min-width: 13px; height: 13px; padding: 0 3px; border-radius: 7px; background: var(--emph); color: var(--bg); font-size: 8px; font-weight: 700; display: grid; place-items: center; line-height: 1; }
-      .mp-chat { position: absolute; inset: 0; z-index: 20; background: var(--bg); display: flex; flex-direction: column; padding: 7px 8px 8px; gap: 6px; }
+      .mp-chat { gap: 5px; overflow: hidden; } /* 사이드바 채팅 탭(#89) — 메시지 목록만 스크롤 */
       /* 단축키 도움말(#88): 창 전체를 덮음(투명도 팝오버 z 50 보다 아래) */
       .keys-help { position: fixed; inset: 0; z-index: 45; background: var(--bg); display: flex; flex-direction: column; padding: 7px 8px 8px; gap: 8px; }
       .keys-list { flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
@@ -245,14 +250,16 @@
       .mp-chat-msg { display: flex; flex-direction: column; align-items: flex-start; max-width: 88%; }
       .mp-chat-msg.me { align-self: flex-end; align-items: flex-end; }
       .mp-chat-meta { display: flex; gap: 5px; align-items: baseline; margin-bottom: 1px; }
-      .mp-chat-name { font-size: 9px; font-weight: 700; color: var(--mut); max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .mp-chat-name { font-size: 9px; font-weight: 700; color: var(--mut); max-width: 78px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .mp-chat-msg.me .mp-chat-name { color: var(--emph); }
       .mp-chat-time { font-size: 8.5px; color: var(--mut); font-variant-numeric: tabular-nums; }
       .mp-chat-bubble { padding: 5px 8px; border-radius: 8px; background: var(--panel2); color: var(--txt); font-size: 11px; line-height: 1.35; word-break: break-word; overflow-wrap: anywhere; white-space: pre-wrap; }
       .mp-chat-msg.me .mp-chat-bubble { background: var(--panel3); color: var(--emph); }
       .mp-chat-input { display: flex; gap: 5px; }
       .mp-chat-input .lb-input { flex: 1 1 auto; text-align: left; }
-      .mp-chat-input .lb-btn { flex: 0 0 auto; padding: 5px 10px; }
+      .mp-chat-input { flex: none; }
+      .mp-chat-input .lb-input { min-width: 0; }
+      .mp-chat-input .lb-btn { flex: 0 0 auto; padding: 5px 7px; }
 
       .avg-line { font-size: 12px; color: var(--mut); margin: 6px 0; }
       .avg-inc { font-size: 12px; color: var(--mut); display: flex; gap: 6px; align-items: center; justify-content: center; }
@@ -307,6 +314,8 @@
       <div id="nudge-pop" class="nudge-pop hidden" role="status"></div>
       <!-- 로비 -->
       <div id="mp-lobby" class="mp-screen hidden">
+       <!-- 왼쪽 본문 + 오른쪽 사이드바(채팅, #89) — 사이드바 노드는 보이는 화면으로 옮겨 붙임 -->
+       <div class="mp-main" id="mp-lobby-main">
         <div class="top">
           <span class="logo">멀티플레이</span>
           <div class="top-btns">
@@ -339,6 +348,7 @@
           <button class="new" id="mp-room-leave" tabindex="-1">방 나가기</button>
           <div class="lb-msg" id="mp-room-msg"></div>
         </div>
+       </div>
       </div>
 
       <!-- 게임 -->
@@ -366,7 +376,21 @@
           <div class="helper-line hidden" id="mp-helper-line"><span class="act"></span><span class="exp"></span></div>
           <div class="lb-msg" id="mp-game-msg"></div>
         </div>
-        <div class="mp-side hidden" id="mp-side"></div>
+        <!-- 사이드바(#89): 플레이어(백틱) / 채팅(💬) 탭. 게임, 대기실 중 보이는 화면으로 옮겨 붙임(대기실은 채팅 탭만) -->
+        <div class="mp-side hidden" id="mp-side">
+          <div class="mp-tabs">
+            <button class="mp-tab" id="mp-tab-players" title="플레이어 (`)" tabindex="-1">플레이어</button>
+            <button class="mp-tab" id="mp-tab-chat" title="채팅" tabindex="-1">채팅<span class="mp-chat-badge hidden"></span></button>
+          </div>
+          <div class="mp-pane" id="mp-side-players"></div>
+          <div class="mp-pane mp-chat hidden" id="mp-chat">
+            <div class="mp-chat-msgs" id="mp-chat-msgs"></div>
+            <div class="mp-chat-input">
+              <input class="lb-input" id="mp-chat-text" maxlength="200" placeholder="메시지…" />
+              <button class="lb-btn" id="mp-chat-send" title="보내기 (Enter)" tabindex="-1">↵</button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- 종료 -->
@@ -382,21 +406,6 @@
             <button class="lb-btn" id="mp-lb-submit" tabindex="-1">🏆 리더보드 등록</button>
             <div class="lb-msg" id="mp-lb-msg"></div>
           </div>
-        </div>
-      </div>
-
-      <!-- 채팅(전체화면 오버레이; 로비·게임 공용) -->
-      <div id="mp-chat" class="mp-chat hidden">
-        <div class="top">
-          <span class="logo">채팅</span>
-          <div class="top-btns">
-            <button class="x" id="mp-chat-close" title="닫기 (Esc)" tabindex="-1"><span class="k">Esc</span>✕</button>
-          </div>
-        </div>
-        <div class="mp-chat-msgs" id="mp-chat-msgs"></div>
-        <div class="mp-chat-input">
-          <input class="lb-input" id="mp-chat-text" maxlength="200" placeholder="메시지…" />
-          <button class="lb-btn" id="mp-chat-send" tabindex="-1">전송</button>
         </div>
       </div>
     </div>
@@ -1194,7 +1203,8 @@
       // 상대 점수 패널에서 상세를 보고 있는 좌석(로컬 UI 전용). null = 내 좌석으로 폴백.
       let mpSelectedSeat = null;
       // 채팅(broadcast) — 최근 50개만 유지. mpChatSeen = 마지막으로 읽은 개수(안읽음 뱃지용).
-      let mpMessages = [], mpChatOpen = false, mpChatSeen = 0;
+      // mpChatOpen = 사이드바가 열려 있고 채팅 탭일 때(#89). mpSideTab = 사이드바 탭('players' | 'chat').
+      let mpMessages = [], mpChatOpen = false, mpChatSeen = 0, mpSideTab = 'players';
 
       // 주사위 보관(held) 동기화(#82) — 웹 src/lib/heldSync.ts 와 같은 규칙의 사본(트레이는 독립 구현, 바꿀 때 양쪽 같이).
       //  1. 같은 굴림(상태, 좌석, 라운드, 굴린 횟수) 동안은 내가 고른 보관이 서버 스냅샷보다 우선. 굴림이나 차례가 바뀌면 버림.
@@ -1370,8 +1380,13 @@
         }
         ['mp-lobby', 'mp-game', 'mp-over'].forEach((id) =>
           document.getElementById(id).classList.toggle('hidden', id !== name));
-        if (name !== 'mp-game' && mpSideOpen) setSide(false); // 게임 밖에선 패널 접기
-        if (solo && mpChatOpen) closeChat(); // 솔로로 나가면 채팅 닫기
+        // 사이드바(#89): 게임, 대기실이면 그 화면으로 옮겨 붙이고(대기실엔 플레이어 탭 없음 → 플레이어 탭이면 닫음),
+        // 결과 화면, 솔로면 닫음.
+        const side = document.getElementById('mp-side');
+        if (name === 'mp-game' || name === 'mp-lobby') {
+          document.getElementById(name).appendChild(side);
+          if (mpSideOpen) setSide(!(name === 'mp-lobby' && mpSideTab === 'players'));
+        } else if (mpSideOpen) setSide(false);
       }
 
       // ── 실시간 구독 + 리페치 ──
@@ -1568,14 +1583,36 @@
         setHelperLine(line, helperText(adv, dice), '예상 ' + Math.round(adv.expectedFinalScore));
       }
 
-      // ── 렌더: 상대 점수 패널(백틱) ──
-      function setSide(show) {
+      // ── 사이드바(#89): 플레이어(백틱) / 채팅(💬) 탭. 열면 창 폭만 넓힘(main.js yd-side) ──
+      // tab 을 주면 그 탭으로 전환. 대기실엔 플레이어 탭이 없어서 채팅 탭으로 맞춤.
+      function setSide(show, tab) {
+        const inGame = currentScreenName() === 'mp-game';
+        if (tab) mpSideTab = tab;
+        if (!inGame) mpSideTab = 'chat';
         mpSideOpen = !!show;
+        const wasChat = mpChatOpen;
+        mpChatOpen = mpSideOpen && mpSideTab === 'chat';
         document.getElementById('mp-side').classList.toggle('hidden', !mpSideOpen);
+        document.getElementById('mp-tab-players').classList.toggle('hidden', !inGame);
+        document.getElementById('mp-tab-players').classList.toggle('on', mpSideTab === 'players');
+        document.getElementById('mp-tab-chat').classList.toggle('on', mpSideTab === 'chat');
+        document.getElementById('mp-side-players').classList.toggle('hidden', mpSideTab !== 'players');
+        document.getElementById('mp-chat').classList.toggle('hidden', mpSideTab !== 'chat');
         if (window.yd && window.yd.setSide) window.yd.setSide(mpSideOpen);
-        if (mpSideOpen) renderSide();
+        if (mpSideOpen && mpSideTab === 'players') renderSide();
+        if (mpChatOpen) {
+          renderChat();
+          mpChatSeen = mpMessages.length;
+          // 채팅 탭을 새로 열 때만 입력란에 포커스(화면 전환으로 다시 그릴 땐 게임 키를 뺏지 않음)
+          if (!wasChat) { const i = document.getElementById('mp-chat-text'); if (i) i.focus(); }
+        } else {
+          const i = document.getElementById('mp-chat-text');
+          if (i && document.activeElement === i) i.blur();
+        }
+        updateChatBadges();
       }
-      function toggleSide() { setSide(!mpSideOpen); }
+      // 백틱: 플레이어 탭이 열려 있으면 닫고, 아니면 플레이어 탭으로.
+      function toggleSide() { setSide(!(mpSideOpen && mpSideTab === 'players'), 'players'); }
       function renderSide() {
         const sel = sideSelectedSeat();
         const rows = mpPlayers
@@ -1589,8 +1626,8 @@
               `<span class="ps">${scorecardTotal(p.scorecard)}<span class="pf"> ${filled}/12</span></span></div>`;
           })
           .join('');
-        const side = document.getElementById('mp-side');
-        side.innerHTML = '<div class="ph">플레이어</div>' + rows + renderSideDetail(sel);
+        const side = document.getElementById('mp-side-players'); // 사이드바 플레이어 탭(#89) — 탭 이름이 제목이라 헤더 생략
+        side.innerHTML = rows + renderSideDetail(sel);
         // 행 클릭 → 그 플레이어 상세 보기.
         side.querySelectorAll('.mp-prow').forEach((el) => {
           el.onclick = () => setSideSeat(Number(el.dataset.seat));
@@ -1749,20 +1786,9 @@
           else b.classList.add('hidden');
         });
       }
-      function openChat() {
-        mpChatOpen = true;
-        document.getElementById('mp-chat').classList.remove('hidden');
-        renderChat();
-        mpChatSeen = mpMessages.length;
-        updateChatBadges();
-        const i = document.getElementById('mp-chat-text');
-        if (i) i.focus();
-      }
-      function closeChat() {
-        mpChatOpen = false;
-        document.getElementById('mp-chat').classList.add('hidden');
-        updateChatBadges();
-      }
+      // 채팅은 사이드바의 채팅 탭(#89). 닫기는 사이드바째 닫음(방 나가기, 방 종료 등에서 호출).
+      function openChat() { setSide(true, 'chat'); }
+      function closeChat() { if (mpSideOpen) setSide(false); }
       function toggleChat() { mpChatOpen ? closeChat() : openChat(); }
       function mpSendChat() {
         const input = document.getElementById('mp-chat-text');
@@ -1939,21 +1965,19 @@
       document.getElementById('mp-again').onclick = mpReturnToLobby; // 종료 → 같은 방 대기실(#83)
       document.getElementById('mp-over-leave').onclick = mpLeave; // 종료 → 방 나가기
       document.getElementById('mp-lb-submit').onclick = mpSubmitScore;
-      document.getElementById('mp-chat-open-l').onclick = toggleChat; // 로비 채팅
-      document.getElementById('mp-chat-open-g').onclick = toggleChat; // 게임 채팅
-      document.getElementById('mp-chat-close').onclick = closeChat;
+      document.getElementById('mp-chat-open-l').onclick = toggleChat; // 로비 채팅(사이드바 채팅 탭)
+      document.getElementById('mp-chat-open-g').onclick = toggleChat; // 게임 채팅(사이드바 채팅 탭)
+      document.getElementById('mp-tab-players').onclick = () => setSide(true, 'players');
+      document.getElementById('mp-tab-chat').onclick = () => setSide(true, 'chat');
       document.getElementById('mp-chat-send').onclick = mpSendChat;
 
       document.addEventListener('keydown', (e) => {
         const screen = currentScreenName();
         if (screen === 'solo') return; // 솔로는 기존 핸들러가 처리
-        // 채팅 오버레이가 떠 있으면 전용 처리(Esc=닫기, Enter=전송). 그 외 단축키는 차단.
-        if (mpChatOpen) {
-          if (e.key === 'Escape') { e.preventDefault(); closeChat(); return; }
-          if (e.key === 'Enter' && !e.isComposing &&
-              document.activeElement && document.activeElement.id === 'mp-chat-text') {
-            e.preventDefault(); mpSendChat();
-          }
+        // 채팅 입력 중(#89 사이드바): Enter=보내기, Esc=입력 끝내기(사이드바는 유지). 입력 중이 아니면 게임 키가 그대로 동작.
+        if (document.activeElement && document.activeElement.id === 'mp-chat-text') {
+          if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); mpSendChat(); }
+          else if (e.key === 'Escape') { e.preventDefault(); document.activeElement.blur(); }
           return;
         }
         const tag = (document.activeElement && document.activeElement.tagName) || '';
@@ -2008,7 +2032,7 @@
 
       // ── 단축키 도움말(#88) ── ? 키(입력란, 채팅 입력 중 제외) 또는 하단 ? 로 열고 ? / Esc 로 닫음.
       // 목록은 지금 화면 기준. 위의 솔로, 멀티 keydown 처리를 바꾸면 여기 목록도 같이 고침.
-      const KEYS_CHAT = [['Enter', '채팅 보내기 (채팅 창에서)'], ['Esc', '채팅 닫기 (채팅 창에서)']];
+      const KEYS_CHAT = [['Enter', '채팅 보내기 (입력 중)'], ['Esc', '채팅 입력 끝내기 (입력 중)']];
       function keysHelpRows(screen) {
         const tail = [['Esc', '창 숨기기'], ['?', '이 도움말 열기 / 닫기']];
         if (screen === 'solo') {
@@ -2022,7 +2046,7 @@
             ['Space', '굴리기 (내 차례)'], ['1 ~ 5', '주사위 보관 / 해제 (내 차례)'],
             ['Q ~ ]', '칸 기록 (내 차례), 훈수 (상대 차례)'], ['N', '재촉 (상대 차례)'],
             // 방향키는 ▲ / ▼ 로 표기(가는 ↑↓ 는 작은 글씨에서 색 번짐이 보임), 백틱은 한 글자라 잘 안 보여 이름을 붙임.
-            ['` 백틱', '상대 점수 패널 열기 / 닫기'], ['▲ / ▼', '패널에서 플레이어 고르기'],
+            ['` 백틱', '사이드바 플레이어 탭 열기 / 닫기'], ['▲ / ▼', '플레이어 탭에서 플레이어 고르기'],
             ['H', '헬퍼 켜기 / 끄기 (헬퍼 허용 방, 내 차례)'],
           ].concat(tail, KEYS_CHAT);
         }
@@ -2052,7 +2076,7 @@
         }
         if (e.key !== '?') return;
         const tag = (document.activeElement && document.activeElement.tagName) || '';
-        if (tag === 'INPUT' || mpChatOpen) return; // 입력 중엔 그대로 글자 입력
+        if (tag === 'INPUT') return; // 입력 중(채팅 입력 포함)엔 그대로 글자 입력
         e.preventDefault(); e.stopImmediatePropagation();
         openKeysHelp();
       }, true);
