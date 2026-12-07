@@ -12,8 +12,10 @@ import { Die } from '../Die';
 
 export function MiniMultiplayer() {
   const room = useMultiplayerStore((s) => s.room);
-  if (!room || room.status === 'lobby') return <MiniMpLobby />;
-  if (room.status === 'finished') return <MiniMpOver />;
+  const resultOpen = useMultiplayerStore((s) => s.resultOpen);
+  // 결과는 각자 닫을 때까지 유지(#83). 닫은 뒤 끝난 방(되돌리기 요청 중)과 대기실은 로비 화면.
+  if (room && resultOpen) return <MiniMpOver />;
+  if (!room || room.status === 'lobby' || room.status === 'finished') return <MiniMpLobby />;
   return <MiniMpGame />;
 }
 
@@ -48,7 +50,11 @@ function MiniMpLobby() {
           ))}
         </div>
         {amHost ? (
-          <button className="mini-roll" disabled={players.length < 2} onClick={() => void startGame()}>
+          <button
+            className="mini-roll"
+            disabled={players.length < 2 || room.status !== 'lobby'}
+            onClick={() => void startGame()}
+          >
             게임 시작
           </button>
         ) : (
@@ -190,11 +196,13 @@ function MiniMpGame() {
   );
 }
 
-// ── 종료: 승자 + 나가기 ──
+// ── 종료: 승자 + 대기실로 / 나가기 (결과는 스냅샷, #83) ──
 function MiniMpOver() {
-  const room = useMultiplayerStore((s) => s.room)!;
-  const players = useMultiplayerStore((s) => s.players);
+  const result = useMultiplayerStore((s) => s.result);
   const leave = useMultiplayerStore((s) => s.leave);
+  const returnToLobby = useMultiplayerStore((s) => s.returnToLobby);
+  if (!result) return null;
+  const { room, players } = result;
   const rules = RULE_PRESETS[room.rulePreset].config;
   const winner = players.find((p) => p.seat === room.winnerSeat);
 
@@ -210,6 +218,9 @@ function MiniMpOver() {
           </span>
         ))}
       </div>
+      <button className="mini-roll" onClick={() => void returnToLobby()}>
+        대기실로
+      </button>
       <button className="mini-mp-leave" onClick={() => void leave()}>
         나가기
       </button>

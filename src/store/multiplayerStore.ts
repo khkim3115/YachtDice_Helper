@@ -6,7 +6,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase, ensureAnonSession } from '../lib/supabase';
 import { RULE_PRESETS } from '../core/rules';
 import type { CategoryId, RulePresetId } from '../core/rules';
-import { grandTotal, isGameOver } from '../core/gameState';
+import { filledCount, grandTotal, isGameOver } from '../core/gameState';
 import type { Scorecard } from '../core/gameState';
 import { bucketKey, recordCompleted } from '../core/averageStats';
 import { loadStats, saveStats, loadIncludeDefault } from './averageStorage';
@@ -60,6 +60,12 @@ interface MpState {
   /** 이 멀티 게임 기록 완료 가드(멱등). */
   mpAvgRecorded: boolean;
   recordMpResultIfNeeded: () => void;
+  /** 결과 화면을 보고 있는지(#83). */
+  resultOpen: boolean;
+  /** 결과 화면용 스냅샷(#83). */
+  result: { room: MpRoom; players: MpPlayer[] } | null;
+  /** 결과 화면 닫고 대기실로(#83). */
+  returnToLobby: () => Promise<void>;
 
   selectPlayer: (seat: number | null) => void;
   sendChat: (text: string) => void;
@@ -108,8 +114,27 @@ function setRoomDetectingStart(
   if (next.status === 'playing' && prev?.status !== 'playing') {
     set({ mpIncludeThisGame: loadIncludeDefault(), mpAvgRecorded: false });
   }
+  // 결과 화면(#83): 끝나는 순간 열고, 새 게임이 시작되면 닫음. 그 사이 방이 대기실로 돌아가도 각자 닫을 때까지 유지.
+  if (next.status === 'finished' && prev?.status !== 'finished') set({ resultOpen: true });
+  if (next.status === 'playing' && get().resultOpen) set({ resultOpen: false });
   // 같은 굴림이면 내가 고른 보관이 서버 스냅샷보다 우선(#82).
-  set({ room: heldSync.reconcile(next) });
+  const room = heldSync.reconcile(next);
+  set({ room });
+  snapshotResult(get, set);
+}
+
+// 결과 스냅샷(#83): 방이 끝난 상태인 동안에만 최신 방, 플레이어로 갱신. 방이 대기실로 돌아가면 마지막 값이 남음.
+// 대기실로 되돌릴 때 점수판 초기화, 나간 사람 삭제 이벤트가 방 상태 이벤트보다 먼저 올 수 있어서,
+// 같은 판 결과에서는 플레이어가 빠지지 않고 점수판이 덜 채워진 값으로 바뀌지 않게 합침.
+function snapshotResult(get: () => MpState, set: (p: Partial<MpState>) => void) {
+  const { room, players, result } = get();
+  if (room?.status !== 'finished') return;
+  const merged = new Map((result?.room.id === room.id ? result.players : []).map((p) => [p.id, p]));
+  for (const p of players) {
+    const old = merged.get(p.id);
+    if (!old || filledCount(p.scorecard) >= filledCount(old.scorecard)) merged.set(p.id, p);
+  }
+  set({ result: { room, players: [...merged.values()].sort((a, b) => a.seat - b.seat) } });
 }
 
 // 보관 동기화(#82): 연타 중 스냅샷 덮어쓰기, 전송 순서 역전, 굴리기 순서 경쟁 방지. 전송과 오류 처리만 스토어에 연결.
@@ -171,6 +196,17 @@ export const useMultiplayerStore = create<MpState>((set, get) => ({
   messages: [],
   mpIncludeThisGame: false,
   mpAvgRecorded: false,
+  resultOpen: false,
+  result: null,
+
+  // 결과 화면을 닫고 대기실로(#83). 방이 아직 끝난 상태면 서버에서 대기실로 되돌림(이미 대기실이면 화면만 닫음).
+  returnToLobby: async () => {
+    set({ resultOpen: false });
+    const room = get().room;
+    if (!room || room.status !== 'finished') return;
+    const { error } = await supabase.rpc('return_to_lobby', { p_room: room.id });
+    if (error) set({ error: humanError(error) });
+  },
 
   selectPlayer: (seat) => set({ selectedSeat: seat }),
 
@@ -280,6 +316,8 @@ export const useMultiplayerStore = create<MpState>((set, get) => ({
       messages: [],
       mpIncludeThisGame: false,
       mpAvgRecorded: false,
+      resultOpen: false,
+      result: null,
     });
   },
 
@@ -305,8 +343,8 @@ export const useMultiplayerStore = create<MpState>((set, get) => ({
     heldSync.reset(); // 이전 방의 보관 선택이 새 방에 섞이지 않게
     const prev = get().channel;
     if (prev) void supabase.removeChannel(prev);
-    // 새 방 구독이면 이전 방 채팅은 비운다.
-    set({ messages: [] });
+    // 새 방 구독이면 이전 방 채팅과 결과 화면은 비운다.
+    set({ messages: [], resultOpen: false, result: null });
     const ch = supabase
       // self:true → 내가 보낸 메시지도 echo 되어 동일 경로로 표시(데스크톱과 형식 동일).
       .channel(`room:${roomId}`, { config: { broadcast: { self: true } } })
@@ -340,6 +378,7 @@ export const useMultiplayerStore = create<MpState>((set, get) => ({
           else players.push(np);
           players.sort((a, b) => a.seat - b.seat);
           set({ players });
+          snapshotResult(get, set); // 마지막 칸 점수가 방 종료보다 늦게 와도 결과에 반영
         },
       )
       .subscribe();
@@ -355,8 +394,18 @@ export const useMultiplayerStore = create<MpState>((set, get) => ({
       .order('seat');
     if (roomData) setRoomDetectingStart(get, set, mapRoom(roomData));
     if (playersData) set({ players: (playersData as unknown[]).map(mapPlayer) });
+    snapshotResult(get, set);
   },
 }));
+
+/** 방 상태로 보여 줄 멀티 화면(#83). */
+// 결과 화면을 보는 동안은 방이 대기실로 돌아가도 게임 화면(결과 오버레이)에 머묾.
+// 결과를 닫았으면 끝난 방(되돌리기 요청 중)도 대기실로 보냄.
+export function mpScreenFor(room: MpRoom | null, resultOpen: boolean): 'home' | 'lobby' | 'mpgame' {
+  if (!room || room.status === 'abandoned') return 'home';
+  if (resultOpen || room.status === 'playing') return 'mpgame';
+  return 'lobby';
+}
 
 /** 파생: 내 좌석 / 활성 플레이어 / 내 차례 여부. */
 export function selectMySeat(s: MpState): number | null {

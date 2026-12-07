@@ -341,7 +341,8 @@
           <div class="big" id="mp-final">0</div>
           <div class="ko" id="mp-result">완료</div>
           <div class="avg-line" id="mp-avg-line"></div>
-          <button class="again" id="mp-again" tabindex="-1">로비로<span class="k">Enter</span></button>
+          <button class="again" id="mp-again" tabindex="-1">대기실로<span class="k">Enter</span></button>
+          <button class="again over-undo" id="mp-over-leave" tabindex="-1">방 나가기</button>
           <div class="lb-reg">
             <input class="lb-input" id="mp-lb-name" maxlength="24" placeholder="닉네임" />
             <button class="lb-btn" id="mp-lb-submit" tabindex="-1">🏆 리더보드 등록</button>
@@ -1202,6 +1203,15 @@
         (e) => { setGameMsg(mpHumanError(e)); refetchRoom(); },
       );
       let mpRefetchSeq = 0; // 가장 최근에 시작한 조회의 응답만 반영(늦게 온 옛 응답이 최신 상태를 덮는 것 방지, #82)
+      // 결과 화면(#83, 웹 multiplayerStore 의 resultOpen/result 와 같은 규칙): 끝나는 순간 열고 각자 닫을 때까지 유지.
+      // mpResult 는 방이 끝난 상태인 동안의 마지막 방, 플레이어 스냅샷 — 다른 사람이 대기실로 되돌려 방이 초기화돼도 남음.
+      let mpResultOpen = false, mpResult = null;
+      function mpResultView() { return mpResult || (mpRoom ? { room: mpRoom, players: mpPlayers } : null); }
+      // 결과를 보는 동안은 방이 대기실로 돌아가도 결과 화면, 결과를 닫았으면 끝난 방(되돌리기 요청 중)도 대기실.
+      function mpTargetScreen() {
+        if (!mpRoom || mpRoom.status !== 'playing') return mpResultOpen && mpRoom ? 'mp-over' : 'mp-lobby';
+        return 'mp-game';
+      }
 
       function recomputeMySeat() {
         const me = mpPlayers.find((p) => p.userId === mpUserId);
@@ -1253,16 +1263,13 @@
         if (name !== 'mp-game' && mpSideOpen) setSide(false); // 게임 밖에선 패널 접기
         if (solo && mpChatOpen) closeChat(); // 솔로로 나가면 채팅 닫기
       }
-      function mpScreenForStatus(s) {
-        return s === 'playing' ? 'mp-game' : s === 'finished' ? 'mp-over' : 'mp-lobby';
-      }
 
       // ── 실시간 구독 + 리페치 ──
       function subscribeRoom(roomId) {
         if (mpChannel) { mpc.removeChannel(mpChannel); mpChannel = null; }
         // 새 방 구독이면 이전 방 채팅과 보관 선택은 비운다.
         mpMessages = []; mpChatSeen = 0; renderChat(); updateChatBadges();
-        mpHeldSync.reset();
+        mpHeldSync.reset(); mpResultOpen = false; mpResult = null;
         mpChannel = mpc
           // self:true → 내가 보낸 메시지도 echo 되어 동일 경로로 표시(웹과 형식 동일).
           .channel('room:' + roomId, { config: { broadcast: { self: true } } })
@@ -1297,10 +1304,14 @@
         if (mpRoom.status === 'playing' && avgMpPrevStatus !== 'playing') {
           avgMpIncludeThisGame = avgLoadInclude(); avgMpCounted = false;
         }
+        // 결과 화면(#83): 끝나는 순간 열고 새 게임이 시작되면 닫음. 끝난 상태인 동안만 스냅샷 갱신.
+        if (mpRoom.status === 'finished' && avgMpPrevStatus !== 'finished') mpResultOpen = true;
+        if (mpRoom.status === 'playing') mpResultOpen = false;
+        if (mpRoom.status === 'finished') mpResult = { room: mpRoom, players: mpPlayers };
         avgMpPrevStatus = mpRoom.status;
         // finished 상태로 갱신될 때마다 재시도(스코어카드 완성 전이면 avgMpTryRecord 내부에서 대기).
         if (mpRoom.status === 'finished') avgMpTryRecord();
-        const target = mpScreenForStatus(mpRoom.status);
+        const target = mpTargetScreen();
         if (currentScreenName() !== target) {
           showScreen(target);
           if (target === 'mp-over') initMpOver();
@@ -1309,7 +1320,7 @@
       function handleRoomGone() {
         if (mpChannel) { mpc.removeChannel(mpChannel); mpChannel = null; }
         mpRoom = null; mpPlayers = []; mySeat = null; mpSelectedSeat = null;
-        mpMessages = []; mpChatSeen = 0; closeChat(); mpHeldSync.reset();
+        mpMessages = []; mpChatSeen = 0; closeChat(); mpHeldSync.reset(); mpResultOpen = false; mpResult = null;
         avgMpPrevStatus = null; avgMpCounted = false; // 다음 게임이 새로 잠기도록.
         try { localStorage.removeItem('yd_mp_code'); } catch (_) {}
         showScreen('mp-lobby'); renderLobby();
@@ -1345,7 +1356,7 @@
         const amHost = mpRoom.hostId === mpUserId;
         const startBtn = document.getElementById('mp-start');
         startBtn.classList.toggle('hidden', !amHost);
-        startBtn.disabled = mpPlayers.length < 2;
+        startBtn.disabled = mpPlayers.length < 2 || mpRoom.status !== 'lobby'; // 대기실로 되돌리는 중(아직 finished)엔 잠금
         setRoomMsg('');
       }
 
@@ -1491,7 +1502,8 @@
         const btn = document.getElementById('mp-lb-submit');
         const nm = document.getElementById('mp-lb-name');
         // 헬퍼 허용 방은 방 단위로 리더보드 등록 제외(웹 MpGameOver 와 동일 — 실제로 헬퍼를 봤는지와 무관).
-        const blocked = !!(mpRoom && mpRoom.helperAllowed);
+        const view = mpResultView();
+        const blocked = !!(view && view.room.helperAllowed);
         if (nm) nm.style.display = blocked ? 'none' : '';
         if (btn) { btn.style.display = blocked ? 'none' : ''; btn.disabled = false; }
         if (msg) msg.textContent = blocked ? '헬퍼 허용 방 — 리더보드 등록 제외' : '';
@@ -1499,15 +1511,22 @@
         try { if (nm) nm.value = localStorage.getItem('yd_lb_name') || localStorage.getItem('yd_mp_name') || ''; } catch (_) {}
         avgMpTryRecord(); // 정상 종료 1회 기록(멱등 — routeMpScreen 에서 이미 반영됐을 수 있음)
       }
+      // 결과 스냅샷에서 내 총점(#83 — 다른 사람이 대기실로 되돌려 라이브 점수판이 비어도 이번 판 점수).
+      function mpResultMyTotal(view) {
+        const me = view.players.find((p) => p.userId === mpUserId);
+        const sc = (me && me.scorecard) || { scores: {} };
+        return scorecardTotal({ scores: sc.scores || {}, masterCells: sc.masterCells || [] }, view.room.rulePreset);
+      }
       function renderMpOver() {
-        const room = mpRoom;
-        if (!room) return;
-        document.getElementById('mp-final').textContent = scorecardTotal({ scores: mySc(), masterCells: myMaster() });
+        const view = mpResultView();
+        if (!view) return;
+        const room = view.room;
+        document.getElementById('mp-final').textContent = mpResultMyTotal(view);
         let result;
         if (room.isTie) result = '무승부';
         else {
-          const w = mpPlayers.find((p) => p.seat === room.winnerSeat);
-          result = w && w.seat === mySeat ? '🏆 승리!' : (w ? escapeHtml(w.displayName) : '상대') + ' 승';
+          const w = view.players.find((p) => p.seat === room.winnerSeat);
+          result = w && w.userId === mpUserId ? '🏆 승리!' : (w ? escapeHtml(w.displayName) : '상대') + ' 승';
         }
         document.getElementById('mp-result').innerHTML = result;
         const avgEl = document.getElementById('mp-avg-line');
@@ -1521,7 +1540,8 @@
       }
       async function mpSubmitScore() {
         if (mpLbSubmitted) return;
-        if (mpRoom && mpRoom.helperAllowed) return; // 헬퍼 허용 방은 등록 제외 — UI 숨김 우회 대비 2차 방어
+        const view = mpResultView();
+        if (!view || view.room.helperAllowed) return; // 헬퍼 허용 방은 등록 제외 — UI 숨김 우회 대비 2차 방어
         const input = document.getElementById('mp-lb-name');
         const nm = input.value.trim();
         if (!nm) { input.focus(); return; }
@@ -1530,8 +1550,8 @@
         const msg = document.getElementById('mp-lb-msg');
         btn.disabled = true; msg.textContent = '등록 중…';
         try {
-          const myTotal = scorecardTotal({ scores: mySc(), masterCells: myMaster() });
-          const preset = (mpRoom && mpRoom.rulePreset) || 'default';
+          const myTotal = mpResultMyTotal(view); // 결과 스냅샷 기준(#83)
+          const preset = view.room.rulePreset || 'default';
           const res = await fetch(SB_URL + '/rest/v1/rpc/submit_score', {
             method: 'POST', headers: SB_HEADERS,
             body: JSON.stringify({ p_nickname: nm, p_score: myTotal, p_mode: 'multi', p_rule_preset: preset }),
@@ -1707,10 +1727,19 @@
         if (id) { try { await rpc('leave_room', { p_room: id }); } catch (_) {} }
         if (mpChannel) { mpc.removeChannel(mpChannel); mpChannel = null; }
         mpRoom = null; mpPlayers = []; mySeat = null; mpSelectedSeat = null;
-        mpMessages = []; mpChatSeen = 0; closeChat(); mpHeldSync.reset();
+        mpMessages = []; mpChatSeen = 0; closeChat(); mpHeldSync.reset(); mpResultOpen = false; mpResult = null;
         avgMpPrevStatus = null; avgMpCounted = false; // 다음 게임이 새로 잠기도록.
         try { localStorage.removeItem('yd_mp_code'); } catch (_) {}
         showScreen('mp-lobby'); renderLobby(); setLobbyMsg('');
+      }
+      // 결과 화면을 닫고 대기실로(#83). 방이 아직 끝난 상태면 서버에서 대기실로 되돌림(이미 대기실이면 화면만 전환).
+      async function mpReturnToLobby() {
+        mpResultOpen = false;
+        const room = mpRoom;
+        showScreen('mp-lobby'); renderLobby();
+        if (!room || room.status !== 'finished') return;
+        try { await rpc('return_to_lobby', { p_room: room.id }); }
+        catch (e) { setRoomMsg(mpHumanError(e)); }
       }
 
       // ── 솔로 복귀(트레이 '싱글플레이') ── 화면만 바꾸면 멀티에 있는 동안의 헬퍼 변화(H 토글·테이블 로드 완료)가
@@ -1722,7 +1751,7 @@
 
       // ── 멀티 진입(트레이 '멀티플레이') ──
       async function enterMp() {
-        if (mpRoom) { showScreen(mpScreenForStatus(mpRoom.status)); renderMp(); return; }
+        if (mpRoom) { showScreen(mpTargetScreen()); renderMp(); return; }
         showScreen('mp-lobby'); renderLobby(); setLobbyMsg('');
         try { await ensureAnon(); } catch (e) { setLobbyMsg(mpHumanError(e)); return; }
         let code = null, name = null;
@@ -1769,7 +1798,8 @@
       };
       document.getElementById('mp-game-leave').onclick = hidePopup; // 게임 ✕ = 숨김
       document.getElementById('mp-game-quit').onclick = mpLeave; // 게임에서 방 나가기
-      document.getElementById('mp-again').onclick = mpLeave; // 종료 → 로비로
+      document.getElementById('mp-again').onclick = mpReturnToLobby; // 종료 → 같은 방 대기실(#83)
+      document.getElementById('mp-over-leave').onclick = mpLeave; // 종료 → 방 나가기
       document.getElementById('mp-lb-submit').onclick = mpSubmitScore;
       document.getElementById('mp-chat-open-l').onclick = toggleChat; // 로비 채팅
       document.getElementById('mp-chat-open-g').onclick = toggleChat; // 게임 채팅
@@ -1828,7 +1858,7 @@
           const ci = CAT_KEYS.indexOf(e.key.toLowerCase());
           if (ci >= 0) { e.preventDefault(); if (hasDice && rollsUsed > 0) mpPick(CATS[ci]); return; }
         } else if (screen === 'mp-over' && e.key === 'Enter') {
-          e.preventDefault(); mpLeave();
+          e.preventDefault(); mpReturnToLobby(); // 같은 방 대기실로(#83)
         }
       });
 
