@@ -9,7 +9,7 @@ import { isFiveOfAKind } from '../core/scoring';
 import { useAppStore } from './appStore';
 import type { TableStatus } from './gameStore';
 import { useGameStore } from './gameStore';
-import { useMultiplayerStore } from './multiplayerStore';
+import { kibitzByCategory, useMultiplayerStore } from './multiplayerStore';
 
 const PLACEHOLDER_DICE = [1, 2, 3, 4, 5];
 const PLACEHOLDER_HELD = [false, false, false, false, false];
@@ -44,6 +44,12 @@ export interface BoardView {
   undo: (() => void) | null;
   /** 되돌리기 가능 여부(멀티는 항상 false). */
   canUndo: boolean;
+  /** 칸별 훈수한 사람 이름(#84, 멀티 전용 — 솔로는 빈 객체). */
+  kibitz: Partial<Record<CategoryId, string[]>>;
+  /** 지금 칸을 눌러 훈수할 수 있는지(훈수 허용 방, 상대 차례). 이때 칸 클릭 = 훈수. */
+  kibitzMode: boolean;
+  /** 훈수 보내기/취소. 솔로는 null. */
+  onKibitz: ((cat: CategoryId) => void) | null;
 }
 
 export function useBoard(): BoardView {
@@ -76,6 +82,8 @@ export function useBoard(): BoardView {
   const mpRoll = useMultiplayerStore((s) => s.rollDice);
   const mpToggleHeld = useMultiplayerStore((s) => s.toggleHeld);
   const mpAssign = useMultiplayerStore((s) => s.assignCategory);
+  const mpKibitz = useMultiplayerStore((s) => s.kibitz);
+  const mpToggleKibitz = useMultiplayerStore((s) => s.toggleKibitz);
 
   if (screen === 'mpgame' && mpRoom) {
     const me = mpPlayers.find((p) => p.userId === mpMyUserId);
@@ -125,6 +133,10 @@ export function useBoard(): BoardView {
       },
       undo: null,
       canUndo: false,
+      kibitz: kibitzByCategory(mpKibitz),
+      // 훈수 허용 방에서 다른 사람 차례(관전 아님, 방 멤버)일 때만.
+      kibitzMode: mpRoom.kibitzAllowed && mpRoom.status === 'playing' && mySeat !== null && !isMyTurn,
+      onKibitz: mpToggleKibitz,
     };
   }
 
@@ -158,5 +170,8 @@ export function useBoard(): BoardView {
     assign: soloAssign,
     undo: soloUndo,
     canUndo: soloCanUndo,
+    kibitz: {},
+    kibitzMode: false,
+    onKibitz: null,
   };
 }

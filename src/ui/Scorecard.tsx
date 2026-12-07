@@ -58,12 +58,22 @@ export function Scorecard({ advice, viewCard }: { advice: Advice | null; viewCar
         : null;
     const adv = perCat.get(id);
     const showEv = !viewing && !!adv && helperEnabled && rolled && rerollsLeft > 0 && !filled;
+    // 훈수(#84): 지금 차례인 사람 카드(관전 핀 아님)의 빈 칸. 상대 차례엔 칸 클릭 = 훈수 보내기/취소.
+    const kibitzNames = !viewing ? board.kibitz[id] : undefined;
+    const canKibitz = !viewing && board.kibitzMode && !filled && !!board.onKibitz;
+    const onRowClick = !readOnly && !filled && !gameOver
+      ? () => assign(id)
+      : canKibitz
+        ? () => board.onKibitz!(id)
+        : undefined;
 
     const cls = [
       'sc-row',
       filled ? 'filled' : 'open',
       recommendId === id ? 'recommend' : '',
       masterPick && !filled ? 'master-target' : '',
+      kibitzNames ? 'kibitz' : '',
+      canKibitz ? 'kibitz-pick' : '',
     ]
       .filter(Boolean)
       .join(' ');
@@ -71,14 +81,20 @@ export function Scorecard({ advice, viewCard }: { advice: Advice | null; viewCar
     return (
       <div
         className={cls}
-        onClick={!readOnly && !filled && !gameOver ? () => assign(id) : undefined}
-        role={canAssign ? 'button' : undefined}
+        onClick={onRowClick}
+        role={canAssign || canKibitz ? 'button' : undefined}
+        title={canKibitz ? '눌러서 훈수 (다시 누르면 취소)' : undefined}
       >
         <div className="sc-name">
           <span className="ko">{meta.ko}</span>
           <span className="en">{meta.en}</span>
           {recommendId === id && <span className="sc-badge">추천</span>}
           {master && <span className="sc-badge master">달인</span>}
+          {kibitzNames && (
+            <span className="sc-badge kibitz" title={`${kibitzNames.join(', ')} 훈수`}>
+              {kibitzNames.join(', ')} 훈수
+            </span>
+          )}
         </div>
         <div className="sc-value">
           {showEv && (

@@ -826,6 +826,144 @@ window.__ydTest.keysmp = async () => {
   return list;
 };
 
+// ── 단계 social: 훈수(#84), 재촉(#85), 방 옵션 (270×380) ──
+window.__ydTest.social = async () => {
+  const { $, collector, key, fits, sizeOf } = window.__ydT;
+  const { list, check } = collector();
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const saved = { rpc, from: mpc.from, channel: mpChannel, ensureAnon, enterRoom };
+  const rpcCalls = [];
+  rpc = async (name, p) => { rpcCalls.push({ name, p }); return name === 'create_room' ? { room_id: 's1', code: 'SOC123' } : null; };
+  ensureAnon = async () => 'u-me';
+  enterRoom = async () => {};
+  // 내가 보낸 broadcast 기록 + self:true 처럼 같은 받기 경로로 되돌림
+  const sent = [];
+  mpChannel = { send: (m) => { sent.push(clone(m)); if (m.event === 'kibitz') onKibitz(clone(m.payload)); if (m.event === 'nudge') onNudge(clone(m.payload)); return Promise.resolve('ok'); } };
+  // 방 조회(refetchRoom)는 서버 행을 바로 돌려줌
+  let srvRoom = null;
+  const srvPlayers = [
+    { id: 'p0', room_id: 's1', user_id: 'u-me', seat: 0, display_name: '나', is_host: true, connected: true, scorecard: { scores: {} } },
+    { id: 'p1', room_id: 's1', user_id: 'u-op', seat: 1, display_name: '상대', is_host: false, connected: true, scorecard: { scores: {} } },
+    { id: 'p2', room_id: 's1', user_id: 'u-x', seat: 2, display_name: '광휘', is_host: false, connected: true, scorecard: { scores: {} } },
+  ];
+  mpc.from = (table) => {
+    const q = {};
+    q.select = () => q; q.eq = () => q;
+    q.maybeSingle = q.order = () => Promise.resolve({ data: table === 'rooms' ? clone(srvRoom) : clone(srvPlayers), error: null });
+    return q;
+  };
+  async function enter(opts) {
+    srvRoom = Object.assign({
+      id: 's1', code: 'SOC123', status: 'playing', helper_allowed: false, rule_preset_id: 'default', max_players: 4, host_id: 'u-me',
+      current_seat: 1, round: 3, dice: [2, 3, 3, 5, 6], held: [false, false, false, false, false], rolls_used: 1,
+      winner_seat: null, is_tie: false, kibitz_allowed: true, nudge_allowed: true,
+    }, opts || {});
+    mpUserId = 'u-me';
+    mpRoom = { id: 's1', status: 'lobby', code: '', dice: [], held: [], rollsUsed: 0 };
+    await refetchRoom();
+    await tick();
+  }
+  const rowOf = (srvCat) => $('#mp-cats').children[CATS.findIndex((c) => TO_SERVER[c.id] === srvCat)];
+  const tagOf = (srvCat) => { const t = rowOf(srvCat).querySelector('.kib-tag'); return t ? t.textContent : ''; };
+  const kibSent = () => sent.filter((m) => m.event === 'kibitz').map((m) => m.payload);
+  const nudgeSent = () => sent.filter((m) => m.event === 'nudge').map((m) => m.payload);
+
+  // 1) 방 만들기 칩: 기본 허용, 눌러서 비허용, create_room 에 전달
+  mpRoom = null; showScreen('mp-lobby'); renderLobby();
+  const kChip = $('#mp-kibitz-toggle'), nChip = $('#mp-nudge-toggle');
+  check('방 만들기: 훈수, 재촉 칩 기본 허용', !!kChip && !!nChip && kChip.textContent === '훈수 허용' && nChip.textContent === '재촉 허용', kChip && kChip.textContent);
+  check('방 만들기 화면 스크롤 없음', fits(), sizeOf());
+  if (nChip) nChip.click();
+  check('재촉 칩 누르면 비허용', !!nChip && nChip.textContent === '재촉 비허용', nChip && nChip.textContent);
+  $('#mp-name').value = '나';
+  await mpCreate();
+  const cr = rpcCalls.find((c) => c.name === 'create_room');
+  check('create_room 에 훈수 허용, 재촉 비허용 전달', !!cr && cr.p.p_kibitz_allowed === true && cr.p.p_nudge_allowed === false, JSON.stringify(cr && cr.p));
+  if (nChip) nChip.click(); // 원복
+  try { localStorage.removeItem('yd_mp_code'); } catch (_) {}
+
+  // 2) 대기실 옵션 줄
+  await enter({ status: 'lobby', current_seat: null, nudge_allowed: false });
+  check('대기실에 훈수, 재촉 허용 여부 표시', $('#mp-opt-line') && $('#mp-opt-line').textContent === '훈수 허용, 재촉 비허용', $('#mp-opt-line') && $('#mp-opt-line').textContent);
+
+  // 3) 상대 차례 훈수: Q 키 = 원
+  await enter();
+  check('(전제) 상대 차례 게임 화면', currentScreenName() === 'mp-game' && mySeat === 0 && mpRoom.currentSeat === 1);
+  key('KeyQ', 'q');
+  check('상대 차례 Q → 훈수 보냄(원, 좌석 1, 라운드 3)', kibSent().length === 1 && kibSent()[0].category === 'ones' && kibSent()[0].seat === 1 && kibSent()[0].round === 3, JSON.stringify(kibSent()));
+  check('원 칸에 내 이름표', rowOf('ones').classList.contains('kib') && tagOf('ones') === '나', tagOf('ones'));
+  check('훈수 표시 있어도 스크롤 없음', fits(), sizeOf());
+  key('KeyQ', 'q');
+  check('같은 칸 다시 → 취소', kibSent().length === 2 && kibSent()[1].category === null && !rowOf('ones').classList.contains('kib'), JSON.stringify(kibSent()[1]));
+  // 다른 사람 훈수 받기 + 겹치면 '외 N'
+  onKibitz({ userId: 'u-x', displayName: '아무개', seat: 1, round: 3, category: 'yacht', ts: 1 });
+  key('BracketRight', ']'); // 요트
+  check('다른 사람 훈수 받음(이름은 멤버 목록에서)', tagOf('yacht') === '광휘 외 1', tagOf('yacht'));
+  // 무시할 훈수
+  onKibitz({ userId: 'u-x', displayName: '광휘', seat: 1, round: 2, category: 'ones', ts: 2 }); // 지난 라운드
+  onKibitz({ userId: 'u-op', displayName: '상대', seat: 1, round: 3, category: 'ones', ts: 3 }); // 차례인 사람
+  onKibitz({ userId: 'u-zz', displayName: '모름', seat: 1, round: 3, category: 'ones', ts: 4 }); // 멤버 아님
+  check('늦은, 차례인 사람의, 멤버 아닌 사람의 훈수는 무시', !rowOf('ones').classList.contains('kib'));
+  // 차례가 바뀌면 사라짐
+  srvRoom.current_seat = 2; await refetchRoom(); await tick();
+  check('차례가 바뀌면 훈수 표시 사라짐', !rowOf('yacht').classList.contains('kib') && mpKibitz.length === 0, mpKibitz.length);
+
+  // 4) 내 차례엔 칸 키 = 기록
+  srvRoom.current_seat = 0; await refetchRoom(); await tick();
+  const before = kibSent().length;
+  rpcCalls.length = 0;
+  key('KeyQ', 'q');
+  await tick();
+  check('내 차례 Q → 기록(assign), 훈수 아님', rpcCalls.some((c) => c.name === 'assign_category') && kibSent().length === before, JSON.stringify(rpcCalls.map((c) => c.name)));
+
+  // 5) 훈수 끈 방
+  await enter({ kibitz_allowed: false });
+  key('KeyQ', 'q');
+  onKibitz({ userId: 'u-x', displayName: '광휘', seat: 1, round: 3, category: 'ones', ts: 5 });
+  check('훈수 끈 방: 보내지도 받지도 않음', kibSent().length === before && !rowOf('ones').classList.contains('kib'), kibSent().length);
+
+  // 6) 재촉: 상대 차례 굴리기 버튼 = 재촉, 쿨다운
+  await enter();
+  const roll = $('#mp-roll');
+  check('상대 차례엔 굴리기 버튼이 재촉 버튼', roll.textContent.includes('재촉') && !roll.disabled, roll.textContent);
+  roll.click();
+  check('재촉 버튼 → 재촉 보냄(차례 좌석 1)', nudgeSent().length === 1 && nudgeSent()[0].toSeat === 1, JSON.stringify(nudgeSent()));
+  check('보낸 뒤 쿨다운: 버튼 잠김', roll.disabled === true, roll.textContent);
+  key('KeyN', 'n');
+  check('쿨다운 중 N 키 → 안 보냄', nudgeSent().length === 1, nudgeSent().length);
+  const pop = $('#nudge-pop');
+  check('내 재촉도 화면에 뜸', !!pop && !pop.classList.contains('hidden') && pop.textContent.includes('나: 빨리!'), pop && pop.textContent);
+  // 받은 재촉 + 같은 사람 쿨다운 안 재촉 무시
+  onNudge({ userId: 'u-x', displayName: '광휘', toSeat: 1, ts: 9 });
+  check('받은 재촉 표시', !!pop && pop.textContent.includes('광휘: 빨리!'), pop && pop.textContent);
+  if (pop) pop.textContent = '';
+  onNudge({ userId: 'u-x', displayName: '광휘', toSeat: 1, ts: 10 });
+  check('같은 사람이 쿨다운 안에 또 보낸 재촉은 무시', !!pop && pop.textContent === '', pop && pop.textContent);
+  onNudge({ userId: 'u-zz', displayName: '모름', toSeat: 1, ts: 11 });
+  check('멤버 아닌 사람의 재촉 무시', !!pop && pop.textContent === '', pop && pop.textContent);
+
+  // 7) 재촉 끈 방
+  await enter({ nudge_allowed: false });
+  check('재촉 끈 방: 굴리기 버튼은 상대 차례 표시만', !roll.textContent.includes('재촉') && roll.disabled, roll.textContent);
+  key('KeyN', 'n');
+  onNudge({ userId: 'u-x', displayName: '광휘', toSeat: 1, ts: 12 });
+  check('재촉 끈 방: 보내지도 받지도 않음', nudgeSent().length === 1 && !!$('#nudge-pop') && $('#nudge-pop').textContent === '', nudgeSent().length);
+
+  // 8) 단축키 도움말에 N, 훈수
+  await enter();
+  key('Slash', '?');
+  const help = [...document.querySelectorAll('#keys-help .krow')].map((r) => r.textContent);
+  check('도움말: N 재촉, Q~] 훈수 안내', help.some((t) => t.startsWith('N') && t.includes('재촉')) && help.some((t) => t.startsWith('Q ~ ]') && t.includes('훈수')), help.join(' | '));
+  key('Escape', 'Escape');
+
+  // 정리
+  rpc = saved.rpc; mpc.from = saved.from; mpChannel = saved.channel; ensureAnon = saved.ensureAnon; enterRoom = saved.enterRoom;
+  handleRoomGone(); setLobbyMsg('');
+  mpUserId = null;
+  return list;
+};
+
 // ── 단계 chatside: 채팅 사이드바(플레이어 / 채팅 탭, #89, 270×380 → 열면 410) ──
 window.__ydTest.chatside = async () => {
   const { $, collector, key, fits, sizeOf } = window.__ydT;

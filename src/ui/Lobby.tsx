@@ -56,6 +56,9 @@ export function Lobby() {
           친구에게 이 코드를 알려주면 같은 방에 참여할 수 있어요. {RULE_PRESETS[room.rulePreset].ko} · 헬퍼{' '}
           {room.helperAllowed ? '허용' : '비허용'} · 최대 {room.maxPlayers}명
         </p>
+        <p className="lobby-hint">
+          훈수 {room.kibitzAllowed ? '허용' : '비허용'}, 재촉 {room.nudgeAllowed ? '허용' : '비허용'}
+        </p>
 
         <div className="lobby-players">
           {slots.map((p, i) => (

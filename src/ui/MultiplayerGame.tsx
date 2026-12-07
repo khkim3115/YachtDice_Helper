@@ -13,6 +13,7 @@ import { ScorecardMini } from './ScorecardMini';
 import { TurnBanner } from './TurnBanner';
 import { MpGameOver } from './MpGameOver';
 import { ChatPanel } from './ChatPanel';
+import { NudgeToast } from './NudgeToast';
 
 export function MultiplayerGame() {
   const setScreen = useAppStore((s) => s.setScreen);
@@ -122,6 +123,7 @@ export function MultiplayerGame() {
       )}
       {resultOpen && <MpGameOver />}
 
+      <NudgeToast />
       <ChatPanel />
     </div>
   );
