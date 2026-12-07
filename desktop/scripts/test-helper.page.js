@@ -464,3 +464,127 @@ window.__ydTest.handoff = async () => {
   setHelper(false);
   return list;
 };
+
+// ── 단계 mphold: 보관 연타·굴리기 순서·실패 복구·늦은 조회 응답 (#82, 270×380) ──
+// rpc 와 mpc.from 을 큐 기반 가짜 서버로 바꿔 커밋·조회 응답 순서를 테스트가 정한다(네트워크 없음).
+// Realtime 이벤트는 실제 채널 콜백과 같은 refetchRoom() 호출로 흉내 낸다.
+window.__ydTest.mphold = async () => {
+  const { $, collector, key } = window.__ydT;
+  const { list, check } = collector();
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const str = (a) => (a || []).map((x) => (x ? 'H' : '.')).join('');
+  const shown = () => str([...document.querySelectorAll('#mp-dice .die')].map((d) => d.classList.contains('held')));
+  const saved = { rpc, from: mpc.from };
+  let srv = null;
+  rpc = (name, p) => new Promise((resolve, reject) => srv.rpcs.push({ name, p, resolve, reject }));
+  mpc.from = (table) => {
+    const q = {};
+    q.select = () => q;
+    q.eq = () => q;
+    // 조회 시작 시점의 스냅샷을 잡아 두고, 테스트가 응답 시점을 정한다.
+    const run = () => new Promise((resolve) => srv.reads.push({ snap: table === 'rooms' ? clone(srv.room) : clone(srv.players), resolve }));
+    q.maybeSingle = run;
+    q.order = run;
+    return q;
+  };
+  // 서버 행과 같은 모양(rooms / room_players 전체 컬럼).
+  function setup(round) {
+    handleRoomGone(); // 이전 시나리오의 방 상태를 비움(방 나가기와 같은 경로)
+    srv = {
+      room: {
+        id: 'r' + round, code: 'ABC123', status: 'playing', helper_allowed: false, rule_preset_id: 'default', max_players: 4,
+        host_id: 'u-me', current_seat: 0, round, dice: [2, 3, 3, 5, 6], held: [false, false, false, false, false], rolls_used: 1,
+        winner_seat: null, is_tie: false, turn_started_at: '2026-12-07T00:00:00Z', created_at: '2026-12-07T00:00:00Z', updated_at: '2026-12-07T00:00:00Z',
+      },
+      players: [
+        { id: 'p0', room_id: 'r' + round, user_id: 'u-me', seat: 0, display_name: '나', is_host: true, connected: true, last_seen_at: '2026-12-07T00:00:00Z', scorecard: { scores: {} } },
+        { id: 'p1', room_id: 'r' + round, user_id: 'u-op', seat: 1, display_name: '상대', is_host: false, connected: true, last_seen_at: '2026-12-07T00:00:00Z', scorecard: { scores: {} } },
+      ],
+      rpcs: [], reads: [], failNext: null,
+    };
+    mpUserId = 'u-me';
+    mpRoom = mapRoom(clone(srv.room));
+    mpPlayers = srv.players.map((p) => mapPlayer(clone(p)));
+    recomputeMySeat();
+    showScreen('mp-game');
+    setGameMsg('');
+    renderMpGame();
+  }
+  // 큐의 RPC 하나를 커밋(이름을 주면 그 RPC 가 큐에 있을 때 먼저 — 서버가 나중 요청을 먼저 처리하는 경우).
+  async function commit(prefer) {
+    await tick();
+    const i = prefer ? Math.max(0, srv.rpcs.findIndex((r) => r.name === prefer)) : 0;
+    const [r] = srv.rpcs.splice(i, 1);
+    const room = srv.room;
+    if (srv.failNext) { const m = srv.failNext; srv.failNext = null; r.reject(new Error(m)); await tick(); return; }
+    if (r.name === 'set_held') room.held = r.p.p_held.slice();
+    else if (r.name === 'roll_dice') { room.dice = room.dice.map((v, k) => (room.held[k] ? v : 1)); room.rolls_used += 1; }
+    r.resolve(null);
+    await tick();
+  }
+  async function drain(prefer) { for (let n = 0; n < 20; n++) { await tick(); if (!srv.rpcs.length) return; await commit(prefer); } }
+  const event = () => { refetchRoom(); }; // Realtime 이벤트 1건(조회 2건: rooms, room_players)
+  async function respond(which) {
+    const pair = which === 'newest' ? srv.reads.splice(-2, 2) : srv.reads.splice(0, 2);
+    for (const r of pair) r.resolve({ data: r.snap, error: null });
+    await tick();
+  }
+
+  // 1) 늦게 온 옛 조회 응답이 최신 보관을 덮지 않고, 이어지는 토글도 보관을 잃지 않음
+  setup(3);
+  key('Digit1', '1'); await commit();       // H.... 커밋
+  event();                                  // 조회 R1(H....) — 응답 늦음
+  key('Digit2', '2'); await commit();       // HH... 커밋
+  event();                                  // 조회 R2(HH...)
+  await respond('newest'); await respond('oldest'); // R2 먼저, R1 나중
+  check('늦은 옛 조회 응답 뒤에도 화면 HH...', shown() === 'HH...', shown());
+  key('Digit3', '3'); await drain();
+  check('이어서 3 보관 → 서버 HHH..', str(srv.room.held) === 'HHH..', str(srv.room.held));
+
+  // 2) 앞 커밋의 스냅샷이 뒤 토글 전송 중에 도착해도 방금 누른 보관 유지
+  setup(4);
+  key('Digit1', '1'); await commit();
+  event();                                  // 조회(H....)
+  key('Digit2', '2');                       // HH... 전송 중(미커밋)
+  await respond('oldest');
+  check('전송 중 앞 스냅샷이 와도 화면 HH...', shown() === 'HH...', shown());
+  key('Digit3', '3'); await drain();
+  check('서버 최종 HHH..', str(srv.room.held) === 'HHH..', str(srv.room.held));
+
+  // 3) 보관 직후 Space: 서버가 굴리기를 먼저 처리할 틈이 없어 방금 보관한 5번(6) 유지
+  setup(5);
+  key('Digit5', '5');
+  key('Space', ' ');
+  await drain('roll_dice');
+  check('보관 직후 굴려도 5번 유지(1,1,1,1,6)', srv.room.dice.join(',') === '1,1,1,1,6', srv.room.dice.join(','));
+
+  // 4) 보관 전송 실패 → 오류 표시 + 서버 보관 상태로 되돌림
+  setup(6);
+  srv.failNext = 'no rerolls left';
+  key('Digit1', '1'); await commit();
+  while (srv.reads.length) await respond('oldest');
+  check('실패 시 오류 문구', $('#mp-game-msg').textContent === 'no rerolls left', $('#mp-game-msg').textContent);
+  check('실패 시 화면 보관 되돌림', shown() === '.....', shown());
+
+  // 5) 굴리기 전에 시작한 조회가 굴리기 뒤 조회보다 늦게 오면 버림(옛 주사위로 되돌아가지 않음)
+  setup(7);
+  event();                                  // R1: 굴리기 전(23356, 1회)
+  key('Space', ' '); await drain();         // 굴림 → 11111, 2회
+  event();                                  // R2: 굴린 뒤
+  await respond('newest'); await respond('oldest');
+  check('늦은 옛 조회가 굴린 결과를 덮지 않음', mpRoom.rollsUsed === 2 && mpRoom.dice.join('') === '11111', mpRoom.rollsUsed + ' ' + mpRoom.dice.join(''));
+
+  // 6) 방을 나간 뒤 도착한 조회 응답이 방을 되살리지 않음
+  setup(8);
+  event();
+  const leaving = mpLeave(); await commit(); await leaving; // leave_room 커밋 → 로비
+  await respond('oldest');
+  check('나간 뒤 늦은 조회 응답 무시', mpRoom === null && currentScreenName() === 'mp-lobby', String(mpRoom && mpRoom.id) + ' ' + currentScreenName());
+
+  // 정리
+  rpc = saved.rpc; mpc.from = saved.from;
+  handleRoomGone(); setLobbyMsg('');
+  mpUserId = null;
+  return list;
+};

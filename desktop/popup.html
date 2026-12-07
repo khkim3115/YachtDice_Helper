@@ -1149,6 +1149,60 @@
       // 채팅(broadcast) — 최근 50개만 유지. mpChatSeen = 마지막으로 읽은 개수(안읽음 뱃지용).
       let mpMessages = [], mpChatOpen = false, mpChatSeen = 0;
 
+      // 주사위 보관(held) 동기화(#82) — 웹 src/lib/heldSync.ts 와 같은 규칙의 사본(트레이는 독립 구현, 바꿀 때 양쪽 같이).
+      //  1. 같은 굴림(상태, 좌석, 라운드, 굴린 횟수) 동안은 내가 고른 보관이 서버 스냅샷보다 우선. 굴림이나 차례가 바뀌면 버림.
+      //  2. 전송은 한 번에 하나씩. 전송 중에 더 누르면 끝난 뒤 마지막 상태 하나만 보냄(순서 역전 방지).
+      //  3. 굴리기 전에 settle() 로 진행 중인 전송을 기다림(직전 보관이 빠진 채 굴려지는 것 방지).
+      function createHeldSync(send, onError) {
+        let local = null; // { key, held } — 이번 굴림에서 내가 고른 보관
+        let flushing = null; // 진행 중인 전송 루프
+        const rollKey = (r) => r.status + '|' + r.currentSeat + '|' + r.round + '|' + r.rollsUsed;
+        const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+        async function flush() {
+          try {
+            for (;;) {
+              const target = local;
+              if (!target) return true;
+              const held = target.held.slice();
+              await send(held);
+              // 보내는 사이 더 누르지 않았으면 끝. 눌렀으면 마지막 상태로 한 번 더 보냄.
+              if (!local || (local.key === target.key && same(local.held, held))) return true;
+            }
+          } catch (e) {
+            local = null;
+            onError(e);
+            return false;
+          } finally {
+            flushing = null;
+          }
+        }
+        return {
+          reconcile(room) {
+            if (!local) return room;
+            if (local.key !== rollKey(room)) { local = null; return room; }
+            return Object.assign({}, room, { held: local.held.slice() });
+          },
+          toggle(room, i) {
+            const key = rollKey(room);
+            const base = local && local.key === key ? local.held
+              : room.held && room.held.length === 5 ? room.held : [false, false, false, false, false];
+            const next = base.slice();
+            next[i] = !next[i];
+            local = { key, held: next };
+            if (!flushing) flushing = flush();
+            return next.slice();
+          },
+          settle() { return flushing || Promise.resolve(true); },
+          reset() { local = null; },
+        };
+      }
+      const mpHeldSync = createHeldSync(
+        async (held) => { if (mpRoom) await rpc('set_held', { p_room: mpRoom.id, p_held: held }); },
+        // 실패 시 로컬 보관은 이미 버려짐 → 오류 표시 후 서버 상태를 다시 읽음.
+        (e) => { setGameMsg(mpHumanError(e)); refetchRoom(); },
+      );
+      let mpRefetchSeq = 0; // 가장 최근에 시작한 조회의 응답만 반영(늦게 온 옛 응답이 최신 상태를 덮는 것 방지, #82)
+
       function recomputeMySeat() {
         const me = mpPlayers.find((p) => p.userId === mpUserId);
         mySeat = me ? me.seat : null;
@@ -1206,8 +1260,9 @@
       // ── 실시간 구독 + 리페치 ──
       function subscribeRoom(roomId) {
         if (mpChannel) { mpc.removeChannel(mpChannel); mpChannel = null; }
-        // 새 방 구독이면 이전 방 채팅은 비운다.
+        // 새 방 구독이면 이전 방 채팅과 보관 선택은 비운다.
         mpMessages = []; mpChatSeen = 0; renderChat(); updateChatBadges();
+        mpHeldSync.reset();
         mpChannel = mpc
           // self:true → 내가 보낸 메시지도 echo 되어 동일 경로로 표시(웹과 형식 동일).
           .channel('room:' + roomId, { config: { broadcast: { self: true } } })
@@ -1219,13 +1274,16 @@
       async function refetchRoom() {
         if (!mpRoom) return;
         const id = mpRoom.id;
+        const seq = ++mpRefetchSeq;
         try {
           const [roomRes, playersRes] = await Promise.all([
             mpc.from('rooms').select('*').eq('id', id).maybeSingle(),
             mpc.from('room_players').select('*').eq('room_id', id).order('seat'),
           ]);
+          // 더 늦게 시작한 조회가 있거나 그사이 방을 나갔거나 바꿨으면 이 응답은 버림(#82).
+          if (seq !== mpRefetchSeq || !mpRoom || mpRoom.id !== id) return;
           if (!roomRes.data) { handleRoomGone(); return; }
-          mpRoom = mapRoom(roomRes.data);
+          mpRoom = mpHeldSync.reconcile(mapRoom(roomRes.data)); // 같은 굴림이면 내가 고른 보관 우선
           if (playersRes.data) mpPlayers = playersRes.data.map(mapPlayer);
           recomputeMySeat();
           routeMpScreen();
@@ -1251,7 +1309,7 @@
       function handleRoomGone() {
         if (mpChannel) { mpc.removeChannel(mpChannel); mpChannel = null; }
         mpRoom = null; mpPlayers = []; mySeat = null; mpSelectedSeat = null;
-        mpMessages = []; mpChatSeen = 0; closeChat();
+        mpMessages = []; mpChatSeen = 0; closeChat(); mpHeldSync.reset();
         avgMpPrevStatus = null; avgMpCounted = false; // 다음 게임이 새로 잠기도록.
         try { localStorage.removeItem('yd_mp_code'); } catch (_) {}
         showScreen('mp-lobby'); renderLobby();
@@ -1627,16 +1685,16 @@
       async function mpRoll() {
         if (!mpRoom) return;
         setGameMsg('');
+        // 진행 중인 보관 전송이 끝난 뒤 굴림(실패했으면 굴리지 않음 — 오류는 onError 가 표시, #82).
+        if (!(await mpHeldSync.settle()) || !mpRoom) return;
         try { await rpc('roll_dice', { p_room: mpRoom.id }); }
         catch (e) { setGameMsg(mpHumanError(e)); }
       }
-      async function mpToggleHold(i) {
+      function mpToggleHold(i) {
         if (!mpRoom) return;
-        const base = mpRoom.held && mpRoom.held.length === 5 ? mpRoom.held.slice() : [false, false, false, false, false];
-        base[i] = !base[i];
-        mpRoom.held = base; renderMpGame(); // 낙관적(서버 스냅샷이 곧 덮어씀)
-        try { await rpc('set_held', { p_room: mpRoom.id, p_held: base }); }
-        catch (e) { setGameMsg(mpHumanError(e)); }
+        // 내가 고른 보관을 바로 보여 주고, 전송은 mpHeldSync 가 순서대로 처리(#82).
+        mpRoom.held = mpHeldSync.toggle(mpRoom, i);
+        renderMpGame();
       }
       async function mpPick(cat) {
         if (!mpRoom) return;
@@ -1649,7 +1707,7 @@
         if (id) { try { await rpc('leave_room', { p_room: id }); } catch (_) {} }
         if (mpChannel) { mpc.removeChannel(mpChannel); mpChannel = null; }
         mpRoom = null; mpPlayers = []; mySeat = null; mpSelectedSeat = null;
-        mpMessages = []; mpChatSeen = 0; closeChat();
+        mpMessages = []; mpChatSeen = 0; closeChat(); mpHeldSync.reset();
         avgMpPrevStatus = null; avgMpCounted = false; // 다음 게임이 새로 잠기도록.
         try { localStorage.removeItem('yd_mp_code'); } catch (_) {}
         showScreen('mp-lobby'); renderLobby(); setLobbyMsg('');
