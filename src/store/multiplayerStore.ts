@@ -12,6 +12,7 @@ import { bucketKey, recordCompleted } from '../core/averageStats';
 import { loadStats, saveStats, loadIncludeDefault } from './averageStorage';
 import { appendCapped, sanitizeChatText } from '../lib/chat';
 import type { ChatMessage } from '../lib/chat';
+import { createHeldSync } from '../lib/heldSync';
 
 export type RoomStatus = 'lobby' | 'playing' | 'finished' | 'abandoned';
 
@@ -71,7 +72,7 @@ interface MpState {
   joinRoom: (code: string, name: string) => Promise<boolean>;
   startGame: () => Promise<void>;
   rollDice: () => Promise<void>;
-  setHeld: (held: boolean[]) => Promise<void>;
+  toggleHeld: (i: number) => void;
   assignCategory: (cat: CategoryId) => Promise<void>;
   leave: () => Promise<void>;
   clearError: () => void;
@@ -107,8 +108,25 @@ function setRoomDetectingStart(
   if (next.status === 'playing' && prev?.status !== 'playing') {
     set({ mpIncludeThisGame: loadIncludeDefault(), mpAvgRecorded: false });
   }
-  set({ room: next });
+  // 같은 굴림이면 내가 고른 보관이 서버 스냅샷보다 우선(#82).
+  set({ room: heldSync.reconcile(next) });
 }
+
+// 보관 동기화(#82): 연타 중 스냅샷 덮어쓰기, 전송 순서 역전, 굴리기 순서 경쟁 방지. 전송과 오류 처리만 스토어에 연결.
+const heldSync = createHeldSync({
+  send: async (held) => {
+    const room = useMultiplayerStore.getState().room;
+    if (!room) return;
+    const { error } = await supabase.rpc('set_held', { p_room: room.id, p_held: held });
+    if (error) throw error;
+  },
+  // 실패 시 로컬 보관은 이미 버려짐 → 오류 표시 후 서버 상태를 다시 읽음.
+  onError: (e) => {
+    const { room, refetch } = useMultiplayerStore.getState();
+    useMultiplayerStore.setState({ error: humanError(e) });
+    if (room) void refetch(room.id);
+  },
+});
 
 function mapPlayer(p: any): MpPlayer {
   return {
@@ -225,19 +243,19 @@ export const useMultiplayerStore = create<MpState>((set, get) => ({
   },
 
   rollDice: async () => {
+    // 진행 중인 보관 전송이 끝난 뒤 굴림(직전 보관이 빠진 채 굴려지는 순서 경쟁 방지, #82).
+    if (!(await heldSync.settle())) return;
     const room = get().room;
     if (!room) return;
     const { error } = await supabase.rpc('roll_dice', { p_room: room.id });
     if (error) set({ error: humanError(error) });
   },
 
-  setHeld: async (held) => {
+  // 보관 토글: 내가 고른 보관을 바로 보여 주고, 전송은 heldSync 가 순서대로 처리(#82).
+  toggleHeld: (i) => {
     const room = get().room;
     if (!room) return;
-    // 낙관적 업데이트(서버 스냅샷이 곧 덮어씀).
-    set({ room: { ...room, held } });
-    const { error } = await supabase.rpc('set_held', { p_room: room.id, p_held: held });
-    if (error) set({ error: humanError(error) });
+    set({ room: { ...room, held: heldSync.toggle(room, i) } });
   },
 
   assignCategory: async (cat) => {
@@ -250,6 +268,7 @@ export const useMultiplayerStore = create<MpState>((set, get) => ({
   leave: async () => {
     const { room, channel } = get();
     if (room) await supabase.rpc('leave_room', { p_room: room.id }).then(undefined, () => {});
+    heldSync.reset();
     if (channel) void supabase.removeChannel(channel);
     localStorage.removeItem('yd_mp_code');
     set({
@@ -283,6 +302,7 @@ export const useMultiplayerStore = create<MpState>((set, get) => ({
   clearError: () => set({ error: null }),
 
   subscribeRoom: (roomId) => {
+    heldSync.reset(); // 이전 방의 보관 선택이 새 방에 섞이지 않게
     const prev = get().channel;
     if (prev) void supabase.removeChannel(prev);
     // 새 방 구독이면 이전 방 채팅은 비운다.

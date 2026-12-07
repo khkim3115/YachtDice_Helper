@@ -112,7 +112,7 @@ function MiniMpGame() {
   const mySeat = useMultiplayerStore(selectMySeat);
   const active = useMultiplayerStore(selectActivePlayer);
   const rollDice = useMultiplayerStore((s) => s.rollDice);
-  const setHeld = useMultiplayerStore((s) => s.setHeld);
+  const toggleHeld = useMultiplayerStore((s) => s.toggleHeld);
   const assignCategory = useMultiplayerStore((s) => s.assignCategory);
   const leave = useMultiplayerStore((s) => s.leave);
   const error = useMultiplayerStore((s) => s.error);
@@ -128,9 +128,7 @@ function MiniMpGame() {
 
   const toggleHold = (i: number) => {
     if (!canReroll) return;
-    const next = held.slice();
-    next[i] = !next[i];
-    void setHeld(next);
+    toggleHeld(i); // 스토어의 현재 보관 기준(연타 시 낡은 값 방지, #82)
   };
 
   return (

@@ -74,7 +74,7 @@ export function useBoard(): BoardView {
   const mpPlayers = useMultiplayerStore((s) => s.players);
   const mpMyUserId = useMultiplayerStore((s) => s.myUserId);
   const mpRoll = useMultiplayerStore((s) => s.rollDice);
-  const mpSetHeld = useMultiplayerStore((s) => s.setHeld);
+  const mpToggleHeld = useMultiplayerStore((s) => s.toggleHeld);
   const mpAssign = useMultiplayerStore((s) => s.assignCategory);
 
   if (screen === 'mpgame' && mpRoom) {
@@ -118,11 +118,8 @@ export function useBoard(): BoardView {
       roll: () => {
         void mpRoll();
       },
-      toggleHold: (i) => {
-        const next = (held.length === 5 ? held : PLACEHOLDER_HELD).slice();
-        next[i] = !next[i];
-        void mpSetHeld(next);
-      },
+      // 렌더 시점 held 가 아니라 스토어의 현재 보관 기준으로 토글(연타 시 낡은 값 방지, #82).
+      toggleHold: (i) => mpToggleHeld(i),
       assign: (cat) => {
         void mpAssign(cat);
       },
