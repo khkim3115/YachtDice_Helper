@@ -26,6 +26,9 @@ export function Home() {
 
   const [name, setName] = useState(() => localStorage.getItem('yd_mp_name') ?? '');
   const [helperAllowed, setHelperAllowed] = useState(false);
+  // 훈수(#84), 재촉(#85) 허용 — 기본 허용(리더보드, 평균에는 영향 없음).
+  const [kibitzAllowed, setKibitzAllowed] = useState(true);
+  const [nudgeAllowed, setNudgeAllowed] = useState(true);
   const [maxPlayers, setMaxPlayers] = useState(4);
   const [rulePreset, setRulePreset] = useState<RulePresetId>('default');
   const [code, setCode] = useState('');
@@ -43,7 +46,7 @@ export function Home() {
   async function onCreate() {
     if (!nameOk || busy) return;
     rememberName();
-    const ok = await createRoom(name.trim(), helperOn, maxPlayers, rulePreset);
+    const ok = await createRoom(name.trim(), helperOn, maxPlayers, rulePreset, kibitzAllowed, nudgeAllowed);
     if (ok) setScreen('lobby');
   }
 
@@ -149,6 +152,26 @@ export function Home() {
                   {!mpHelperSelectable && (
                     <div className="mp-note">멀티 추가 룰 방에서는 헬퍼를 사용할 수 없습니다.</div>
                   )}
+                  <div className="mp-row">
+                    <span title="상대 차례에 칸을 눌러 훈수 (리더보드, 평균에는 영향 없음)">훈수 허용</span>
+                    <button
+                      className={`switch ${kibitzAllowed ? 'on' : ''}`}
+                      role="switch"
+                      aria-checked={kibitzAllowed}
+                      aria-label="훈수 허용"
+                      onClick={() => setKibitzAllowed((v) => !v)}
+                    />
+                  </div>
+                  <div className="mp-row">
+                    <span title="상대 차례에 '빨리!' 재촉 보내기">재촉 허용</span>
+                    <button
+                      className={`switch ${nudgeAllowed ? 'on' : ''}`}
+                      role="switch"
+                      aria-checked={nudgeAllowed}
+                      aria-label="재촉 허용"
+                      onClick={() => setNudgeAllowed((v) => !v)}
+                    />
+                  </div>
                   <button className="mp-primary" disabled={!nameOk || busy} onClick={onCreate}>
                     방 만들기
                   </button>

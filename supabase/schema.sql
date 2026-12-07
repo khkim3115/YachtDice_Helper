@@ -31,6 +31,9 @@ create table public.rooms (
   turn_started_at timestamptz,
   winner_seat     int,
   is_tie          boolean not null default false,
+  -- 방 옵션: 훈수(#84), 재촉(#85). broadcast 로만 오가고 리더보드, 평균에는 영향 없음.
+  kibitz_allowed  boolean not null default true,
+  nudge_allowed   boolean not null default true,
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
   constraint rooms_dice_range check (dice <@ array[1,2,3,4,5,6]::smallint[])
@@ -257,7 +260,7 @@ grant  select on public.rooms, public.room_players to authenticated;
 -- ── RPC (write 표면 전부) ────────────────────────────────────────────────
 create or replace function public.create_room(
   p_display_name text, p_helper_allowed boolean default false, p_max_players int default 4,
-  p_rule_preset text default 'default')
+  p_rule_preset text default 'default', p_kibitz_allowed boolean default true, p_nudge_allowed boolean default true)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare uid uuid := auth.uid(); new_id uuid; new_code text; preset text; helper boolean;
 begin
@@ -269,8 +272,8 @@ begin
   -- 추가 룰은 헬퍼(최적 EV)를 지원하지 않으므로 강제로 끈다.
   helper := case when preset = 'additional' then false else coalesce(p_helper_allowed, false) end;
   new_code := public.generate_unique_room_code();
-  insert into public.rooms(code, status, helper_allowed, rule_preset_id, max_players, host_id)
-    values (new_code, 'lobby', helper, preset, p_max_players, uid)
+  insert into public.rooms(code, status, helper_allowed, rule_preset_id, max_players, host_id, kibitz_allowed, nudge_allowed)
+    values (new_code, 'lobby', helper, preset, p_max_players, uid, coalesce(p_kibitz_allowed, true), coalesce(p_nudge_allowed, true))
     returning id into new_id;
   insert into public.room_players(room_id, user_id, seat, display_name, is_host)
     values (new_id, uid, 0, left(p_display_name,24), true);
@@ -593,7 +596,7 @@ revoke execute on all functions in schema public from anon;
 revoke execute on all functions in schema public from authenticated;
 
 grant execute on function
-  public.create_room(text, boolean, int, text),
+  public.create_room(text, boolean, int, text, boolean, boolean),
   public.join_room(text, text),
   public.start_game(uuid),
   public.roll_dice(uuid),

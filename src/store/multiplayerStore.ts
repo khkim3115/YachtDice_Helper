@@ -4,7 +4,7 @@
 import { create } from 'zustand';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase, ensureAnonSession } from '../lib/supabase';
-import { RULE_PRESETS } from '../core/rules';
+import { CATEGORY_IDS, RULE_PRESETS } from '../core/rules';
 import type { CategoryId, RulePresetId } from '../core/rules';
 import { filledCount, grandTotal, isGameOver } from '../core/gameState';
 import type { Scorecard } from '../core/gameState';
@@ -32,6 +32,25 @@ export interface MpRoom {
   rollsUsed: number;
   winnerSeat: number | null;
   isTie: boolean;
+  /** 방 옵션: 훈수 허용(#84). */
+  kibitzAllowed: boolean;
+  /** 방 옵션: 재촉 허용(#85). */
+  nudgeAllowed: boolean;
+}
+
+/** 훈수 1건(#84): 상대 차례에 고른 칸. 한 사람당 최신 1개. */
+export interface KibitzMark {
+  userId: string;
+  displayName: string;
+  seat: number;
+  round: number;
+  category: CategoryId;
+}
+
+/** 받은 재촉(#85). key 가 바뀔 때마다 화면에 한 번 띄움. */
+export interface NudgeShown {
+  key: number;
+  displayName: string;
 }
 
 export interface MpPlayer {
@@ -66,6 +85,16 @@ interface MpState {
   result: { room: MpRoom; players: MpPlayer[] } | null;
   /** 결과 화면 닫고 대기실로(#83). */
   returnToLobby: () => Promise<void>;
+  /** 이번 차례에 온 훈수(#84). 차례가 바뀌면 비움. */
+  kibitz: KibitzMark[];
+  /** 상대 차례에 칸 훈수 보내기/취소(#84). */
+  toggleKibitz: (cat: CategoryId) => void;
+  /** 마지막으로 받은 재촉(#85). */
+  lastNudge: NudgeShown | null;
+  /** 재촉 보내기(#85). 보냈으면 true(쿨다운 중이거나 보낼 수 없으면 false). */
+  sendNudge: () => boolean;
+  /** 다음 재촉을 보낼 수 있는 시각(ms). */
+  nudgeReadyAt: number;
 
   selectPlayer: (seat: number | null) => void;
   sendChat: (text: string) => void;
@@ -74,6 +103,8 @@ interface MpState {
     helperAllowed: boolean,
     maxPlayers: number,
     rulePreset: RulePresetId,
+    kibitzAllowed?: boolean,
+    nudgeAllowed?: boolean,
   ) => Promise<boolean>;
   joinRoom: (code: string, name: string) => Promise<boolean>;
   startGame: () => Promise<void>;
@@ -103,6 +134,8 @@ function mapRoom(r: any): MpRoom {
     rollsUsed: r.rolls_used,
     winnerSeat: r.winner_seat,
     isTie: !!r.is_tie,
+    kibitzAllowed: !!r.kibitz_allowed,
+    nudgeAllowed: !!r.nudge_allowed,
   };
 }
 
@@ -117,10 +150,47 @@ function setRoomDetectingStart(
   // 결과 화면(#83): 끝나는 순간 열고, 새 게임이 시작되면 닫음. 그 사이 방이 대기실로 돌아가도 각자 닫을 때까지 유지.
   if (next.status === 'finished' && prev?.status !== 'finished') set({ resultOpen: true });
   if (next.status === 'playing' && get().resultOpen) set({ resultOpen: false });
+  // 훈수(#84)는 그 차례에만 유효 → 차례(좌석, 라운드)가 바뀌거나 게임이 끝나면 비움.
+  if (get().kibitz.length && (!prev || prev.currentSeat !== next.currentSeat || prev.round !== next.round || next.status !== 'playing')) {
+    set({ kibitz: [] });
+  }
   // 같은 굴림이면 내가 고른 보관이 서버 스냅샷보다 우선(#82).
   const room = heldSync.reconcile(next);
   set({ room });
   snapshotResult(get, set);
+}
+
+// 훈수, 재촉 받기(#84, #85). broadcast 는 채널 이름만 알면 누구나 보낼 수 있어서
+// 방 멤버가 보낸 것만 받고, 이름은 메시지 대신 방 멤버 목록에서 가져옴.
+function memberOf(get: () => MpState, userId: unknown): MpPlayer | undefined {
+  return typeof userId === 'string' ? get().players.find((p) => p.userId === userId) : undefined;
+}
+function receiveKibitz(get: () => MpState, set: (p: Partial<MpState>) => void, payload: unknown) {
+  const room = get().room;
+  if (!room || !room.kibitzAllowed || room.status !== 'playing' || !payload || typeof payload !== 'object') return;
+  const k = payload as { userId?: unknown; seat?: unknown; round?: unknown; category?: unknown };
+  // 지금 차례에 대한 훈수만(늦게 온 이전 차례 메시지 무시), 차례인 사람은 훈수 못 함.
+  if (k.seat !== room.currentSeat || k.round !== room.round) return;
+  const sender = memberOf(get, k.userId);
+  if (!sender || sender.seat === room.currentSeat) return;
+  const category = k.category === null ? null : (CATEGORY_IDS as readonly unknown[]).includes(k.category) ? (k.category as CategoryId) : undefined;
+  if (category === undefined) return;
+  const others = get().kibitz.filter((m) => m.userId !== sender.userId);
+  const mark = { userId: sender.userId, displayName: sender.displayName, seat: room.currentSeat, round: room.round, category };
+  set({ kibitz: category ? [...others, mark as KibitzMark] : others });
+}
+// 같은 사람이 쿨다운 안에 또 보낸 재촉은 무시(수정된 클라이언트의 연타 방지). 방을 바꾸면 비움.
+const nudgeLastFrom = new Map<string, number>();
+function receiveNudge(get: () => MpState, set: (p: Partial<MpState>) => void, payload: unknown) {
+  const room = get().room;
+  if (!room || !room.nudgeAllowed || room.status !== 'playing' || !payload || typeof payload !== 'object') return;
+  const sender = memberOf(get, (payload as { userId?: unknown }).userId);
+  if (!sender) return;
+  const now = Date.now();
+  const last = nudgeLastFrom.get(sender.userId);
+  if (last !== undefined && now - last < NUDGE_COOLDOWN_MS) return;
+  nudgeLastFrom.set(sender.userId, now);
+  set({ lastNudge: { key: (get().lastNudge?.key ?? 0) + 1, displayName: sender.displayName } });
 }
 
 // 결과 스냅샷(#83): 방이 끝난 상태인 동안에만 최신 방, 플레이어로 갱신. 방이 대기실로 돌아가면 마지막 값이 남음.
@@ -198,6 +268,35 @@ export const useMultiplayerStore = create<MpState>((set, get) => ({
   mpAvgRecorded: false,
   resultOpen: false,
   result: null,
+  kibitz: [],
+  lastNudge: null,
+  nudgeReadyAt: 0,
+
+  // 훈수(#84): 상대 차례에 칸을 고르면 그 칸, 같은 칸을 다시 고르면 취소(null). 내 메시지도 self:true 로 되돌아와 표시됨.
+  toggleKibitz: (cat) => {
+    const { room, channel, myUserId, players, kibitz } = get();
+    if (!room || !channel || !myUserId || !room.kibitzAllowed || room.status !== 'playing' || room.currentSeat === null) return;
+    const me = players.find((p) => p.userId === myUserId);
+    if (!me || me.seat === room.currentSeat) return; // 내 차례엔 훈수 없음
+    const mine = kibitz.find((k) => k.userId === myUserId);
+    const category = mine?.category === cat ? null : cat;
+    const payload = { userId: myUserId, displayName: me.displayName, seat: room.currentSeat, round: room.round, category, ts: Date.now() };
+    void channel.send({ type: 'broadcast', event: 'kibitz', payload });
+  },
+
+  // 재촉(#85): 상대 차례에만, 보낸 뒤 NUDGE_COOLDOWN_MS 동안은 다시 못 보냄.
+  sendNudge: () => {
+    const { room, channel, myUserId, players, nudgeReadyAt } = get();
+    if (!room || !channel || !myUserId || !room.nudgeAllowed || room.status !== 'playing' || room.currentSeat === null) return false;
+    const me = players.find((p) => p.userId === myUserId);
+    if (!me || me.seat === room.currentSeat) return false;
+    const now = Date.now();
+    if (now < nudgeReadyAt) return false;
+    set({ nudgeReadyAt: now + NUDGE_COOLDOWN_MS });
+    const payload = { userId: myUserId, displayName: me.displayName, toSeat: room.currentSeat, ts: now };
+    void channel.send({ type: 'broadcast', event: 'nudge', payload });
+    return true;
+  },
 
   // 결과 화면을 닫고 대기실로(#83). 방이 아직 끝난 상태면 서버에서 대기실로 되돌림(이미 대기실이면 화면만 닫음).
   returnToLobby: async () => {
@@ -224,7 +323,7 @@ export const useMultiplayerStore = create<MpState>((set, get) => ({
     void channel.send({ type: 'broadcast', event: 'chat', payload });
   },
 
-  createRoom: async (name, helperAllowed, maxPlayers, rulePreset) => {
+  createRoom: async (name, helperAllowed, maxPlayers, rulePreset, kibitzAllowed = true, nudgeAllowed = true) => {
     set({ busy: true, error: null });
     try {
       const uid = await ensureAnonSession();
@@ -234,6 +333,8 @@ export const useMultiplayerStore = create<MpState>((set, get) => ({
         p_helper_allowed: helperAllowed,
         p_max_players: maxPlayers,
         p_rule_preset: rulePreset,
+        p_kibitz_allowed: kibitzAllowed, // 훈수 허용(#84)
+        p_nudge_allowed: nudgeAllowed, // 재촉 허용(#85)
       });
       if (error) throw error;
       const roomId = (data as { room_id: string }).room_id;
@@ -318,6 +419,8 @@ export const useMultiplayerStore = create<MpState>((set, get) => ({
       mpAvgRecorded: false,
       resultOpen: false,
       result: null,
+      kibitz: [],
+      lastNudge: null,
     });
   },
 
@@ -344,13 +447,17 @@ export const useMultiplayerStore = create<MpState>((set, get) => ({
     const prev = get().channel;
     if (prev) void supabase.removeChannel(prev);
     // 새 방 구독이면 이전 방 채팅과 결과 화면은 비운다.
-    set({ messages: [], resultOpen: false, result: null });
+    set({ messages: [], resultOpen: false, result: null, kibitz: [], lastNudge: null, nudgeReadyAt: 0 });
+    nudgeLastFrom.clear();
     const ch = supabase
       // self:true → 내가 보낸 메시지도 echo 되어 동일 경로로 표시(데스크톱과 형식 동일).
       .channel(`room:${roomId}`, { config: { broadcast: { self: true } } })
       .on('broadcast', { event: 'chat' }, ({ payload }) => {
         set((s) => ({ messages: appendCapped(s.messages, payload as ChatMessage) }));
       })
+      // 훈수(#84), 재촉(#85): 채팅과 같은 채널, 트레이와 같은 이벤트 이름과 payload.
+      .on('broadcast', { event: 'kibitz' }, ({ payload }) => receiveKibitz(get, set, payload))
+      .on('broadcast', { event: 'nudge' }, ({ payload }) => receiveNudge(get, set, payload))
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'rooms', filter: `id=eq.${roomId}` },
@@ -397,6 +504,16 @@ export const useMultiplayerStore = create<MpState>((set, get) => ({
     snapshotResult(get, set);
   },
 }));
+
+/** 재촉 쿨다운(#85): 보내는 쪽, 받는 쪽(같은 사람) 모두. */
+export const NUDGE_COOLDOWN_MS = 5000;
+
+/** 칸별 훈수한 사람 이름(#84). */
+export function kibitzByCategory(marks: KibitzMark[]): Partial<Record<CategoryId, string[]>> {
+  const out: Partial<Record<CategoryId, string[]>> = {};
+  for (const m of marks) (out[m.category] ??= []).push(m.displayName);
+  return out;
+}
 
 /** 방 상태로 보여 줄 멀티 화면(#83). */
 // 결과 화면을 보는 동안은 방이 대기실로 돌아가도 게임 화면(결과 오버레이)에 머묾.

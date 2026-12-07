@@ -12,6 +12,7 @@ const fake = vi.hoisted(() => {
     events: [] as Row[],
     handlers: {} as Record<string, (payload: Row) => void>,
     failNext: null as string | null,
+    sent: [] as Row[], // 내가 보낸 broadcast(채팅, 훈수, 재촉)
   };
   const clone = <T,>(o: T): T => JSON.parse(JSON.stringify(o));
   function reset() {
@@ -20,6 +21,7 @@ const fake = vi.hoisted(() => {
       max_players: 4, host_id: 'u-me', current_seat: 0, round: 3, dice: [2, 3, 3, 5, 6],
       held: [false, false, false, false, false], rolls_used: 1, winner_seat: null, is_tie: false,
       turn_started_at: '2026-12-07T00:00:00Z', created_at: '2026-12-07T00:00:00Z', updated_at: '2026-12-07T00:00:00Z',
+      kibitz_allowed: true, nudge_allowed: true,
     };
     state.players = [
       { id: 'p0', room_id: 'r1', user_id: 'u-me', seat: 0, display_name: '나', is_host: true, connected: true, last_seen_at: '2026-12-07T00:00:00Z', scorecard: { scores: {} } },
@@ -29,6 +31,7 @@ const fake = vi.hoisted(() => {
     state.events = [];
     state.handlers = {};
     state.failNext = null;
+    state.sent = [];
   }
   const event = (table: string, row: Row) =>
     state.events.push({ eventType: 'UPDATE', schema: 'public', table, new: clone(row), old: { id: row.id }, commit_timestamp: '2026-12-07T00:00:00Z', errors: null });
@@ -68,6 +71,10 @@ const fake = vi.hoisted(() => {
       r.resolve({ data: null, error: null });
       return;
     }
+    if (r.name === 'create_room') {
+      r.resolve({ data: { room_id: 'r1', code: 'ABC123', seat: 0, rule_preset: r.params.p_rule_preset }, error: null });
+      return;
+    }
     if (r.name === 'set_held') room.held = (r.params.p_held as boolean[]).slice();
     else if (r.name === 'roll_dice') {
       const held = room.held as boolean[];
@@ -92,13 +99,23 @@ const fake = vi.hoisted(() => {
           return ch;
         },
         subscribe: () => ch,
-        send: () => Promise.resolve('ok'),
+        // self:true 처럼 내가 보낸 broadcast 도 같은 콜백으로 되돌아옴.
+        send: (m: Row) => {
+          state.sent.push(clone(m));
+          const h = state.handlers[m.event as string];
+          if (h) h({ payload: clone(m.payload) });
+          return Promise.resolve('ok');
+        },
       };
       return ch;
     },
     removeChannel: () => Promise.resolve('ok'),
   };
-  return { state, reset, apply, client, serverFinish, serverReturnToLobby, serverStart };
+  /** 다른 사람이 보낸 broadcast 를 받음. */
+  function broadcast(ev: string, payload: Row) {
+    state.handlers[ev]?.({ payload: clone(payload) });
+  }
+  return { state, reset, apply, client, serverFinish, serverReturnToLobby, serverStart, broadcast };
 });
 
 vi.mock('../lib/supabase', () => ({
@@ -107,7 +124,7 @@ vi.mock('../lib/supabase', () => ({
   ensureAnonSession: () => Promise.resolve('u-me'),
 }));
 
-import { mpScreenFor, useMultiplayerStore } from './multiplayerStore';
+import { NUDGE_COOLDOWN_MS, kibitzByCategory, mpScreenFor, useMultiplayerStore } from './multiplayerStore';
 import type { MpRoom } from './multiplayerStore';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -253,5 +270,152 @@ describe('판이 끝난 뒤 대기실로 (웹 스토어, #83)', () => {
     await deliverAll();
     expect(store().resultOpen).toBe(false);
     expect(mpScreenFor(store().room, store().resultOpen)).toBe('mpgame');
+  });
+});
+
+describe('방 옵션: 훈수, 재촉 허용 (#84, #85)', () => {
+  it('서버 방 값으로 훈수, 재촉 허용 여부를 읽음', async () => {
+    Object.assign(fake.state.room, { kibitz_allowed: false, nudge_allowed: true });
+    await store().refetch('r1');
+    expect([store().room!.kibitzAllowed, store().room!.nudgeAllowed]).toEqual([false, true]);
+  });
+
+  it('방을 만들 때 훈수, 재촉 옵션을 서버로 보냄', async () => {
+    const made = store().createRoom('나', false, 4, 'default', false, true);
+    await tick();
+    await tick();
+    const call = fake.state.rpcs.find((r) => r.name === 'create_room')!;
+    expect([call.params.p_kibitz_allowed, call.params.p_nudge_allowed]).toEqual([false, true]);
+    await commit('create_room');
+    await made;
+  });
+});
+
+describe('훈수 (웹 스토어, #84)', () => {
+  // 훈수, 재촉은 방 멤버가 보낸 것만 받음 → 세 번째 멤버(광휘, 좌석 2)를 둠
+  beforeEach(async () => {
+    fake.state.players.push({ id: 'p2', room_id: 'r1', user_id: 'u-x', seat: 2, display_name: '광휘', is_host: false, connected: true, last_seen_at: '2026-12-07T00:00:00Z', scorecard: { scores: {} } });
+    await store().refetch('r1');
+  });
+  // 상대(좌석 1) 차례로 바꿈
+  async function opTurn() {
+    Object.assign(fake.state.room, { current_seat: 1 });
+    fake.state.events.push({ eventType: 'UPDATE', schema: 'public', table: 'rooms', new: JSON.parse(JSON.stringify(fake.state.room)), old: { id: 'r1' } });
+    await deliverAll();
+  }
+  const kibitzSent = () => fake.state.sent.filter((m) => m.event === 'kibitz').map((m) => m.payload as Record<string, unknown>);
+
+  it('상대 차례에 칸을 고르면 훈수를 보내고 그 칸에 내 이름이 표시됨', async () => {
+    await opTurn();
+    store().toggleKibitz('fullHouse');
+    expect(kibitzSent()).toEqual([{ userId: 'u-me', displayName: '나', seat: 1, round: 3, category: 'fullHouse', ts: expect.any(Number) }]);
+    expect(kibitzByCategory(store().kibitz)).toEqual({ fullHouse: ['나'] });
+  });
+
+  it('같은 칸을 다시 고르면 취소, 다른 칸을 고르면 한 사람당 하나만', async () => {
+    await opTurn();
+    store().toggleKibitz('fullHouse');
+    store().toggleKibitz('fullHouse');
+    expect(kibitzSent().map((p) => p.category)).toEqual(['fullHouse', null]);
+    expect(kibitzByCategory(store().kibitz)).toEqual({});
+    store().toggleKibitz('fullHouse');
+    store().toggleKibitz('yacht');
+    expect(kibitzByCategory(store().kibitz)).toEqual({ yacht: ['나'] });
+  });
+
+  it('다른 사람 훈수도 받아서 칸별로 이름을 모음', async () => {
+    await opTurn();
+    fake.broadcast('kibitz', { userId: 'u-x', displayName: '광휘', seat: 1, round: 3, category: 'yacht', ts: 1 });
+    store().toggleKibitz('yacht');
+    expect(kibitzByCategory(store().kibitz)).toEqual({ yacht: ['광휘', '나'] });
+  });
+
+  it('내 차례에는 훈수를 보내지 않음', async () => {
+    store().toggleKibitz('fullHouse'); // 좌석 0(나) 차례
+    expect(kibitzSent()).toEqual([]);
+  });
+
+  it('훈수를 끈 방에서는 보내지도 받지도 않음', async () => {
+    fake.state.room.kibitz_allowed = false;
+    await opTurn();
+    store().toggleKibitz('fullHouse');
+    fake.broadcast('kibitz', { userId: 'u-x', displayName: '광휘', seat: 1, round: 3, category: 'yacht', ts: 1 });
+    expect(kibitzSent()).toEqual([]);
+    expect(store().kibitz).toEqual([]);
+  });
+
+  it('늦게 온 이전 차례 훈수, 차례인 사람이 보낸 훈수, 없는 칸 이름, 방 멤버가 아닌 사람의 훈수는 무시', async () => {
+    await opTurn();
+    fake.broadcast('kibitz', { userId: 'u-x', displayName: '광휘', seat: 1, round: 2, category: 'yacht', ts: 1 });
+    fake.broadcast('kibitz', { userId: 'u-x', displayName: '광휘', seat: 0, round: 3, category: 'yacht', ts: 2 });
+    fake.broadcast('kibitz', { userId: 'u-op', displayName: '상대', seat: 1, round: 3, category: 'yacht', ts: 3 });
+    fake.broadcast('kibitz', { userId: 'u-x', displayName: '광휘', seat: 1, round: 3, category: 'bogus', ts: 4 });
+    fake.broadcast('kibitz', { userId: 'u-zz', displayName: '모르는 사람', seat: 1, round: 3, category: 'yacht', ts: 5 });
+    expect(store().kibitz).toEqual([]);
+  });
+
+  it('차례가 바뀌면 훈수 표시가 사라짐', async () => {
+    await opTurn();
+    store().toggleKibitz('fullHouse');
+    Object.assign(fake.state.room, { current_seat: 0, round: 4 });
+    fake.state.events.push({ eventType: 'UPDATE', schema: 'public', table: 'rooms', new: JSON.parse(JSON.stringify(fake.state.room)), old: { id: 'r1' } });
+    await deliverAll();
+    expect(store().kibitz).toEqual([]);
+  });
+});
+
+describe('재촉 (웹 스토어, #85)', () => {
+  // 훈수, 재촉은 방 멤버가 보낸 것만 받음 → 세 번째 멤버(광휘, 좌석 2)를 둠
+  beforeEach(async () => {
+    fake.state.players.push({ id: 'p2', room_id: 'r1', user_id: 'u-x', seat: 2, display_name: '광휘', is_host: false, connected: true, last_seen_at: '2026-12-07T00:00:00Z', scorecard: { scores: {} } });
+    await store().refetch('r1');
+  });
+  async function opTurn() {
+    Object.assign(fake.state.room, { current_seat: 1 });
+    fake.state.events.push({ eventType: 'UPDATE', schema: 'public', table: 'rooms', new: JSON.parse(JSON.stringify(fake.state.room)), old: { id: 'r1' } });
+    await deliverAll();
+  }
+  const nudgeSent = () => fake.state.sent.filter((m) => m.event === 'nudge').map((m) => m.payload as Record<string, unknown>);
+
+  it('상대 차례에 재촉하면 보내고, 쿨다운 안에는 다시 보내지 않고, 지나면 다시 보냄', async () => {
+    await opTurn();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(100_000);
+    expect(store().sendNudge()).toBe(true);
+    expect(nudgeSent()).toEqual([{ userId: 'u-me', displayName: '나', toSeat: 1, ts: 100_000 }]);
+    now.mockReturnValue(100_000 + NUDGE_COOLDOWN_MS - 1);
+    expect(store().sendNudge()).toBe(false);
+    now.mockReturnValue(100_000 + NUDGE_COOLDOWN_MS);
+    expect(store().sendNudge()).toBe(true);
+    expect(nudgeSent().length).toBe(2);
+    now.mockRestore();
+  });
+
+  it('받은 재촉은 이름과 함께 한 번 표시되고, 같은 사람이 쿨다운 안에 또 보낸 건 무시', async () => {
+    await opTurn();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(200_000);
+    fake.broadcast('nudge', { userId: 'u-x', displayName: '광휘', toSeat: 1, ts: 1 });
+    const first = store().lastNudge;
+    expect(first?.displayName).toBe('광휘');
+    now.mockReturnValue(201_000);
+    fake.broadcast('nudge', { userId: 'u-x', displayName: '광휘', toSeat: 1, ts: 2 });
+    expect(store().lastNudge?.key).toBe(first?.key);
+    now.mockReturnValue(200_000 + NUDGE_COOLDOWN_MS);
+    fake.broadcast('nudge', { userId: 'u-x', displayName: '광휘', toSeat: 1, ts: 3 });
+    expect(store().lastNudge?.key).not.toBe(first?.key);
+    now.mockRestore();
+  });
+
+  it('내 차례엔 재촉을 보낼 수 없음', async () => {
+    expect(store().sendNudge()).toBe(false);
+    expect(nudgeSent()).toEqual([]);
+  });
+
+  it('재촉을 끈 방에서는 보내지도 받지도 않음', async () => {
+    fake.state.room.nudge_allowed = false;
+    await opTurn();
+    expect(store().sendNudge()).toBe(false);
+    fake.broadcast('nudge', { userId: 'u-x', displayName: '광휘', toSeat: 1, ts: 1 });
+    expect(nudgeSent()).toEqual([]);
+    expect(store().lastNudge).toBeNull();
   });
 });

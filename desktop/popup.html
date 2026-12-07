@@ -146,6 +146,23 @@
       .solo-hint { font-size: 10px; color: var(--emph); text-align: center; padding: 2px 0; }
       .solo-hint.hidden { display: none; }
       .mp-rule-line { font-size: 10px; color: var(--mut); text-align: center; }
+      /* 방 옵션 칩 줄(#84 훈수, #85 재촉) */
+      .mp-chip-row { display: flex; gap: 6px; }
+      .mp-chip-row .rule-chip { flex: 1 1 0; }
+      /* 훈수(#84): 점선 테두리 + 오른쪽 위 이름표(무채색) */
+      .cat { position: relative; }
+      .cat.kib { border-style: dashed; border-color: var(--hold); }
+      .kib-tag { position: absolute; top: -6px; right: 3px; max-width: 72px; padding: 0 3px; border: 1px solid var(--hold); border-radius: 3px; background: var(--bg); color: var(--txt); font-size: 8px; line-height: 10px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+      /* 재촉(#85): 받은 재촉을 잠깐 '뿅' */
+      .nudge-pop { position: fixed; left: 50%; top: 28%; z-index: 30; transform: translateX(-50%); padding: 7px 14px; border: 1px solid var(--hold); border-radius: 999px; background: var(--panel3); color: var(--emph); font-size: 13px; font-weight: 700; white-space: nowrap; pointer-events: none; }
+      .nudge-pop.pop { animation: nudge-pop 1.8s ease-out forwards; }
+      @keyframes nudge-pop {
+        0% { opacity: 0; transform: translateX(-50%) scale(0.6); }
+        12% { opacity: 1; transform: translateX(-50%) scale(1.12); }
+        22% { transform: translateX(-50%) scale(1); }
+        80% { opacity: 1; }
+        100% { opacity: 0; transform: translateX(-50%) translateY(-8px); }
+      }
 
       .over { position: fixed; inset: 0; background: var(--overlay); display: grid; place-items: center; }
       .over.hidden { display: none; }
@@ -286,6 +303,8 @@
 
     <!-- ── 멀티플레이 컨테이너(솔로일 땐 hidden) ── -->
     <div id="mp" class="hidden">
+      <!-- 받은 재촉(#85)을 잠깐 띄움 -->
+      <div id="nudge-pop" class="nudge-pop hidden" role="status"></div>
       <!-- 로비 -->
       <div id="mp-lobby" class="mp-screen hidden">
         <div class="top">
@@ -301,6 +320,10 @@
           <input class="lb-input" id="mp-name" maxlength="24" placeholder="닉네임" />
           <button class="lb-btn rule-chip" id="mp-rule-toggle" title="방 규칙 전환" tabindex="-1">기본 룰</button>
           <button class="lb-btn rule-chip" id="mp-helper-toggle" title="이 방에서 헬퍼 허용 — 방장 선택, 기본 룰만(허용 방은 리더보드 등록 제외)" tabindex="-1">헬퍼 비허용</button>
+          <div class="mp-chip-row">
+            <button class="lb-btn rule-chip" id="mp-kibitz-toggle" title="상대 차례에 칸을 골라 훈수 (리더보드, 평균에는 영향 없음)" tabindex="-1">훈수 허용</button>
+            <button class="lb-btn rule-chip" id="mp-nudge-toggle" title="상대 차례에 '빨리!' 재촉 (N 키)" tabindex="-1">재촉 허용</button>
+          </div>
           <button class="lb-btn" id="mp-create" tabindex="-1">방 만들기</button>
           <div class="mp-or">— 또는 —</div>
           <input class="lb-input" id="mp-code" maxlength="6" placeholder="방 코드" />
@@ -310,6 +333,7 @@
         <div id="mp-room" class="mp-form hidden">
           <div class="mp-code-row">방 코드 <b id="mp-code-show"></b><button class="mp-code-copy" id="mp-code-copy" tabindex="-1">복사</button></div>
           <div class="mp-rule-line" id="mp-rule-line"></div>
+          <div class="mp-rule-line" id="mp-opt-line"></div>
           <div class="mp-players" id="mp-players"></div>
           <button class="lb-btn" id="mp-start" tabindex="-1">게임 시작</button>
           <button class="new" id="mp-room-leave" tabindex="-1">방 나가기</button>
@@ -1122,6 +1146,7 @@
       function mapRoom(r) {
         return {
           id: r.id, code: r.code, status: r.status, helperAllowed: !!r.helper_allowed,
+          kibitzAllowed: !!r.kibitz_allowed, nudgeAllowed: !!r.nudge_allowed, // 방 옵션 훈수(#84), 재촉(#85)
           rulePreset: r.rule_preset_id === 'additional' ? 'additional' : 'default',
           maxPlayers: r.max_players, hostId: r.host_id, currentSeat: r.current_seat, round: r.round,
           dice: r.dice || [], held: r.held || [], rollsUsed: r.rolls_used,
@@ -1224,6 +1249,70 @@
         (e) => { setGameMsg(mpHumanError(e)); refetchRoom(); },
       );
       let mpRefetchSeq = 0; // 가장 최근에 시작한 조회의 응답만 반영(늦게 온 옛 응답이 최신 상태를 덮는 것 방지, #82)
+      // ── 훈수(#84), 재촉(#85) — 웹 multiplayerStore 와 같은 채널, 이벤트(kibitz, nudge), payload, 규칙 ──
+      // broadcast 는 채널 이름만 알면 누구나 보낼 수 있어서 방 멤버가 보낸 것만 받고, 이름은 멤버 목록에서 가져옴.
+      const NUDGE_COOLDOWN_MS = 5000;
+      let mpKibitz = []; // [{ userId, displayName, category(서버 칸 id) }] — 이번 차례 훈수, 한 사람당 1개
+      let mpNudgeReadyAt = 0; // 다음 재촉을 보낼 수 있는 시각
+      const mpNudgeLastFrom = new Map(); // 받은 재촉: 같은 사람 쿨다운
+      let mpNudgePopTimer = null;
+      const SERVER_CATS = Object.values(TO_SERVER);
+      function mpMember(userId) { return typeof userId === 'string' ? mpPlayers.find((p) => p.userId === userId) : undefined; }
+      function mpOtherTurn() { return !!mpRoom && mpRoom.status === 'playing' && mySeat !== null && mpRoom.currentSeat !== null && mySeat !== mpRoom.currentSeat; }
+      function onKibitz(k) {
+        if (!mpRoom || !mpRoom.kibitzAllowed || mpRoom.status !== 'playing' || !k || typeof k !== 'object') return;
+        if (k.seat !== mpRoom.currentSeat || k.round !== mpRoom.round) return; // 지난 차례 메시지
+        const sender = mpMember(k.userId);
+        if (!sender || sender.seat === mpRoom.currentSeat) return; // 차례인 사람은 훈수 못 함
+        if (k.category !== null && !SERVER_CATS.includes(k.category)) return;
+        mpKibitz = mpKibitz.filter((m) => m.userId !== sender.userId);
+        if (k.category) mpKibitz.push({ userId: sender.userId, displayName: sender.displayName, category: k.category });
+        if (currentScreenName() === 'mp-game') renderMpGame();
+      }
+      // 상대 차례에 칸 훈수 보내기/취소(같은 칸 다시 = 취소). 내 메시지도 self:true 로 되돌아와 표시됨.
+      function mpToggleKibitz(cat) {
+        if (!mpChannel || !mpRoom || !mpRoom.kibitzAllowed || !mpOtherTurn()) return;
+        const me = mpMember(mpUserId);
+        if (!me) return;
+        const srv = TO_SERVER[cat.id];
+        const mine = mpKibitz.find((m) => m.userId === mpUserId);
+        const category = mine && mine.category === srv ? null : srv;
+        mpChannel.send({ type: 'broadcast', event: 'kibitz',
+          payload: { userId: mpUserId, displayName: me.displayName, seat: mpRoom.currentSeat, round: mpRoom.round, category, ts: Date.now() } });
+      }
+      function onNudge(n) {
+        if (!mpRoom || !mpRoom.nudgeAllowed || mpRoom.status !== 'playing' || !n || typeof n !== 'object') return;
+        const sender = mpMember(n.userId);
+        if (!sender) return;
+        const now = Date.now();
+        const last = mpNudgeLastFrom.get(sender.userId);
+        if (last !== undefined && now - last < NUDGE_COOLDOWN_MS) return;
+        mpNudgeLastFrom.set(sender.userId, now);
+        const pop = document.getElementById('nudge-pop');
+        pop.textContent = '⏰ ' + sender.displayName + ': 빨리!';
+        pop.classList.remove('hidden', 'pop');
+        void pop.offsetWidth; // 애니메이션 다시 시작
+        pop.classList.add('pop');
+        clearTimeout(mpNudgePopTimer);
+        mpNudgePopTimer = setTimeout(() => pop.classList.add('hidden'), 1800);
+      }
+      // 재촉(#85): 상대 차례에만, 보낸 뒤 쿨다운 동안은 다시 못 보냄.
+      function mpSendNudge() {
+        if (!mpChannel || !mpRoom || !mpRoom.nudgeAllowed || !mpOtherTurn()) return false;
+        const me = mpMember(mpUserId);
+        const now = Date.now();
+        if (!me || now < mpNudgeReadyAt) return false;
+        mpNudgeReadyAt = now + NUDGE_COOLDOWN_MS;
+        mpChannel.send({ type: 'broadcast', event: 'nudge', payload: { userId: mpUserId, displayName: me.displayName, toSeat: mpRoom.currentSeat, ts: now } });
+        renderMpGame();
+        setTimeout(() => { if (currentScreenName() === 'mp-game') renderMpGame(); }, NUDGE_COOLDOWN_MS + 20); // 쿨다운 끝나면 버튼 다시 켬
+        return true;
+      }
+      function mpResetSocial() {
+        mpKibitz = []; mpNudgeReadyAt = 0; mpNudgeLastFrom.clear();
+        clearTimeout(mpNudgePopTimer);
+        document.getElementById('nudge-pop').classList.add('hidden');
+      }
       // 결과 화면(#83, 웹 multiplayerStore 의 resultOpen/result 와 같은 규칙): 끝나는 순간 열고 각자 닫을 때까지 유지.
       // mpResult 는 방이 끝난 상태인 동안의 마지막 방, 플레이어 스냅샷 — 다른 사람이 대기실로 되돌려 방이 초기화돼도 남음.
       let mpResultOpen = false, mpResult = null;
@@ -1290,11 +1379,13 @@
         if (mpChannel) { mpc.removeChannel(mpChannel); mpChannel = null; }
         // 새 방 구독이면 이전 방 채팅과 보관 선택은 비운다.
         mpMessages = []; mpChatSeen = 0; renderChat(); updateChatBadges();
-        mpHeldSync.reset(); mpResultOpen = false; mpResult = null;
+        mpHeldSync.reset(); mpResultOpen = false; mpResult = null; mpResetSocial();
         mpChannel = mpc
           // self:true → 내가 보낸 메시지도 echo 되어 동일 경로로 표시(웹과 형식 동일).
           .channel('room:' + roomId, { config: { broadcast: { self: true } } })
           .on('broadcast', { event: 'chat' }, (msg) => onChatMessage(msg && msg.payload))
+          .on('broadcast', { event: 'kibitz' }, (msg) => onKibitz(msg && msg.payload)) // 훈수(#84)
+          .on('broadcast', { event: 'nudge' }, (msg) => onNudge(msg && msg.payload)) // 재촉(#85)
           .on('postgres_changes', { event: '*', schema: 'public', table: 'rooms', filter: 'id=eq.' + roomId }, () => refetchRoom())
           .on('postgres_changes', { event: '*', schema: 'public', table: 'room_players', filter: 'room_id=eq.' + roomId }, () => refetchRoom())
           .subscribe();
@@ -1311,7 +1402,10 @@
           // 더 늦게 시작한 조회가 있거나 그사이 방을 나갔거나 바꿨으면 이 응답은 버림(#82).
           if (seq !== mpRefetchSeq || !mpRoom || mpRoom.id !== id) return;
           if (!roomRes.data) { handleRoomGone(); return; }
+          const prevRoom = mpRoom;
           mpRoom = mpHeldSync.reconcile(mapRoom(roomRes.data)); // 같은 굴림이면 내가 고른 보관 우선
+          // 훈수(#84)는 그 차례에만 유효 → 차례가 바뀌거나 게임이 끝나면 비움
+          if (mpKibitz.length && (prevRoom.currentSeat !== mpRoom.currentSeat || prevRoom.round !== mpRoom.round || mpRoom.status !== 'playing')) mpKibitz = [];
           if (playersRes.data) mpPlayers = playersRes.data.map(mapPlayer);
           recomputeMySeat();
           routeMpScreen();
@@ -1341,7 +1435,7 @@
       function handleRoomGone() {
         if (mpChannel) { mpc.removeChannel(mpChannel); mpChannel = null; }
         mpRoom = null; mpPlayers = []; mySeat = null; mpSelectedSeat = null;
-        mpMessages = []; mpChatSeen = 0; closeChat(); mpHeldSync.reset(); mpResultOpen = false; mpResult = null;
+        mpMessages = []; mpChatSeen = 0; closeChat(); mpHeldSync.reset(); mpResultOpen = false; mpResult = null; mpResetSocial();
         avgMpPrevStatus = null; avgMpCounted = false; // 다음 게임이 새로 잠기도록.
         try { localStorage.removeItem('yd_mp_code'); } catch (_) {}
         showScreen('mp-lobby'); renderLobby();
@@ -1366,6 +1460,8 @@
         document.getElementById('mp-code-show').textContent = mpRoom.code;
         const ruleLine = document.getElementById('mp-rule-line');
         if (ruleLine) ruleLine.textContent = RULE_KO[mpRoom.rulePreset] + ' · 헬퍼 ' + (mpRoom.helperAllowed ? '허용' : '비허용'); // 웹 Lobby 와 동일
+        const optLine = document.getElementById('mp-opt-line'); // 훈수(#84), 재촉(#85) — 웹 Lobby 와 같은 문구
+        if (optLine) optLine.textContent = '훈수 ' + (mpRoom.kibitzAllowed ? '허용' : '비허용') + ', 재촉 ' + (mpRoom.nudgeAllowed ? '허용' : '비허용');
         document.getElementById('mp-players').innerHTML = mpPlayers
           .map((p) => {
             const host = p.isHost ? ' <span class="mp-tag">방장</span>' : '';
@@ -1411,8 +1507,12 @@
 
         const rollBtn = document.getElementById('mp-roll');
         const rollsLeft = 3 - rollsUsed;
-        rollBtn.textContent = myTurn ? (rollsLeft > 0 ? `굴리기 (${rollsLeft})` : '기록하세요') : '상대 차례…';
-        rollBtn.disabled = !(myTurn && rollsLeft > 0);
+        // 상대 차례 + 재촉 허용 방이면 굴리기 버튼이 재촉 버튼(#85). 쿨다운 동안은 잠금.
+        const nudgeBtn = !myTurn && room.nudgeAllowed && mpOtherTurn();
+        const nudgeWait = nudgeBtn && Date.now() < mpNudgeReadyAt;
+        rollBtn.textContent = myTurn ? (rollsLeft > 0 ? `굴리기 (${rollsLeft})` : '기록하세요')
+          : nudgeBtn ? (nudgeWait ? '⏰ 재촉 (잠시 후)' : '⏰ 재촉 (N)') : '상대 차례…';
+        rollBtn.disabled = myTurn ? !(rollsLeft > 0) : !(nudgeBtn && !nudgeWait);
 
         const cEl = document.getElementById('mp-cats');
         cEl.innerHTML = '';
@@ -1423,16 +1523,21 @@
           const isMaster = masterSet.includes(srv);
           const filled = scores[srv] != null || isMaster;
           const able = myTurn && dice && rollsUsed > 0 && !filled;
+          // 훈수(#84): 이 칸에 훈수한 사람들(한 명이면 이름, 여럿이면 '이름 외 N')
+          const kibNames = mpKibitz.filter((m) => m.category === srv).map((m) => m.displayName);
           const b = document.createElement('button');
           b.tabIndex = -1;
-          b.className = 'cat' + (filled ? ' filled' : '') + (able ? ' able' : '') + (mpm && able ? ' master' : '');
+          b.className = 'cat' + (filled ? ' filled' : '') + (able ? ' able' : '') + (mpm && able ? ' master' : '') + (kibNames.length ? ' kib' : '');
           let pt;
           if (filled) pt = isMaster ? 100 : scores[srv];
           else if (mpm) pt = '+100';
           else pt = dice && rollsUsed > 0 ? cat.fn(dice) : '·';
           const badge = isMaster ? '<span class="mbadge">달인</span>' : '';
-          b.innerHTML = `<span class="nm"><span class="k">${CAT_KEYS[idx]}</span>${cat.nm}${badge}</span><span class="pt">${pt}</span>`;
+          const kibLabel = kibNames.length > 1 ? kibNames[0] + ' 외 ' + (kibNames.length - 1) : kibNames[0];
+          const kibTag = kibNames.length ? `<span class="kib-tag" title="${escapeHtml(kibNames.join(', ') + ' 훈수')}">${escapeHtml(kibLabel)}</span>` : '';
+          b.innerHTML = `<span class="nm"><span class="k">${CAT_KEYS[idx]}</span>${cat.nm}${badge}</span><span class="pt">${pt}</span>${kibTag}`;
           if (able) b.onclick = () => mpPick(cat);
+          else if (room.kibitzAllowed && mpOtherTurn()) { b.onclick = () => mpToggleKibitz(cat); b.title = '눌러서 훈수 (다시 누르면 취소)'; }
           cEl.appendChild(b);
         });
 
@@ -1684,6 +1789,7 @@
       let mpCreatePreset = 'default'; // 방 만들기에서 고른 규칙.
       // 방 만들기: 헬퍼 허용(방장 선택, 기본 OFF — 웹 Home 과 동일). 추가 룰 방은 서버가 강제로 비허용하므로 칩도 비활성.
       let mpCreateHelper = false;
+      let mpCreateKibitz = true, mpCreateNudge = true; // 훈수(#84), 재촉(#85) — 기본 허용(리더보드, 평균엔 영향 없음)
       function syncMpHelperChip() {
         const b = document.getElementById('mp-helper-toggle');
         if (!b) return;
@@ -1700,6 +1806,7 @@
           await ensureAnon();
           const data = await rpc('create_room', {
             p_display_name: name, p_helper_allowed: mpCreateHelper && mpCreatePreset === 'default', p_max_players: 4, p_rule_preset: mpCreatePreset,
+            p_kibitz_allowed: mpCreateKibitz, p_nudge_allowed: mpCreateNudge,
           });
           try { localStorage.setItem('yd_mp_name', name); localStorage.setItem('yd_mp_code', data.code); } catch (_) {}
           await enterRoom(data.room_id);
@@ -1748,7 +1855,7 @@
         if (id) { try { await rpc('leave_room', { p_room: id }); } catch (_) {} }
         if (mpChannel) { mpc.removeChannel(mpChannel); mpChannel = null; }
         mpRoom = null; mpPlayers = []; mySeat = null; mpSelectedSeat = null;
-        mpMessages = []; mpChatSeen = 0; closeChat(); mpHeldSync.reset(); mpResultOpen = false; mpResult = null;
+        mpMessages = []; mpChatSeen = 0; closeChat(); mpHeldSync.reset(); mpResultOpen = false; mpResult = null; mpResetSocial();
         avgMpPrevStatus = null; avgMpCounted = false; // 다음 게임이 새로 잠기도록.
         try { localStorage.removeItem('yd_mp_code'); } catch (_) {}
         showScreen('mp-lobby'); renderLobby(); setLobbyMsg('');
@@ -1801,10 +1908,20 @@
         mpCreateHelper = !mpCreateHelper;
         syncMpHelperChip();
       };
+      // 방 옵션 훈수(#84), 재촉(#85) 칩
+      document.getElementById('mp-kibitz-toggle').onclick = (e) => {
+        mpCreateKibitz = !mpCreateKibitz;
+        e.currentTarget.textContent = mpCreateKibitz ? '훈수 허용' : '훈수 비허용';
+      };
+      document.getElementById('mp-nudge-toggle').onclick = (e) => {
+        mpCreateNudge = !mpCreateNudge;
+        e.currentTarget.textContent = mpCreateNudge ? '재촉 허용' : '재촉 비허용';
+      };
       syncMpHelperChip();
       document.getElementById('mp-join').onclick = mpJoin;
       document.getElementById('mp-start').onclick = mpStart;
-      document.getElementById('mp-roll').onclick = mpRoll;
+      // 내 차례엔 굴리기, 상대 차례(재촉 허용 방)엔 재촉(#85)
+      document.getElementById('mp-roll').onclick = () => (mpOtherTurn() ? mpSendNudge() : mpRoll());
       document.getElementById('mp-leave').onclick = hidePopup; // 로비 ✕ = 숨김(좌석 유지)
       document.getElementById('mp-room-leave').onclick = mpLeave; // 방 나가기
       document.getElementById('mp-code-copy').onclick = async () => { // 초대 코드 클립보드 복사
@@ -1870,7 +1987,13 @@
           const room = mpRoom;
           if (!room) return;
           const myTurn = mySeat !== null && mySeat === room.currentSeat;
-          if (!myTurn) return;
+          if (!myTurn) {
+            // 상대 차례: 칸 키(Q~]) = 훈수(#84), N = 재촉(#85). 각 방 옵션이 꺼져 있으면 아무것도 안 함.
+            const ki = CAT_KEYS.indexOf(e.key.toLowerCase());
+            if (ki >= 0) { e.preventDefault(); mpToggleKibitz(CATS[ki]); return; }
+            if (e.code === 'KeyN' && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); mpSendNudge(); }
+            return;
+          }
           const hasDice = room.dice && room.dice.length === 5;
           const rollsUsed = room.rollsUsed || 0;
           if (e.code === 'Space') { e.preventDefault(); if (rollsUsed < 3) mpRoll(); return; }
@@ -1896,7 +2019,8 @@
         }
         if (screen === 'mp-game') {
           return [
-            ['Space', '굴리기 (내 차례)'], ['1 ~ 5', '주사위 보관 / 해제 (내 차례)'], ['Q ~ ]', '칸 기록 (내 차례)'],
+            ['Space', '굴리기 (내 차례)'], ['1 ~ 5', '주사위 보관 / 해제 (내 차례)'],
+            ['Q ~ ]', '칸 기록 (내 차례), 훈수 (상대 차례)'], ['N', '재촉 (상대 차례)'],
             // 방향키는 ▲ / ▼ 로 표기(가는 ↑↓ 는 작은 글씨에서 색 번짐이 보임), 백틱은 한 글자라 잘 안 보여 이름을 붙임.
             ['` 백틱', '상대 점수 패널 열기 / 닫기'], ['▲ / ▼', '패널에서 플레이어 고르기'],
             ['H', '헬퍼 켜기 / 끄기 (헬퍼 허용 방, 내 차례)'],

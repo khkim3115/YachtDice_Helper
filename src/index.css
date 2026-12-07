@@ -2268,3 +2268,72 @@ button:disabled {
 .go-avg-val { color: var(--text); font-weight: 600; }
 .go-avg-badge { font-size: 12px; color: var(--muted); border: 1px solid var(--muted); border-radius: 999px; padding: 1px 8px; }
 .go-avg-badge.on { color: var(--good); border-color: var(--good); }
+
+/* ── 훈수(#84), 재촉(#85) ─────────────────────────── */
+.sc-row.kibitz {
+  border-style: dashed;
+  border-color: var(--accent);
+}
+.sc-row.kibitz-pick {
+  cursor: pointer;
+}
+.sc-row.kibitz-pick:hover {
+  border-color: var(--accent);
+}
+.sc-badge.kibitz {
+  color: var(--accent);
+  background: transparent;
+  border: 1px solid var(--accent);
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tb-hint {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.tb-nudge {
+  flex: none;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2, var(--surface));
+  color: var(--text);
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+}
+.tb-nudge:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.nudge-toast {
+  position: fixed;
+  left: 50%;
+  top: 22%;
+  z-index: 70;
+  transform: translateX(-50%);
+  padding: 12px 22px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 2px solid var(--gold);
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 800;
+  box-shadow: var(--shadow);
+  animation: nudge-pop 1.8s ease-out forwards;
+  pointer-events: none;
+}
+@keyframes nudge-pop {
+  0% { opacity: 0; transform: translateX(-50%) scale(0.6); }
+  12% { opacity: 1; transform: translateX(-50%) scale(1.12); }
+  22% { transform: translateX(-50%) scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-10px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nudge-toast { animation: none; }
+}
