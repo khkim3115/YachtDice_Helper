@@ -724,3 +724,104 @@ window.__ydTest.mplobby = async () => {
   mpUserId = null;
   return list;
 };
+
+// ── 단계 keys: 단축키 도움말 — 솔로 (#88, 270×358) ──
+window.__ydTest.keys = async () => {
+  const { $, collector, key, fits, sizeOf, soloState } = window.__ydT;
+  const { list, check } = collector();
+  const open = () => !!$('#keys-help') && !$('#keys-help').classList.contains('hidden');
+  const rows = () => [...document.querySelectorAll('#keys-help .krow')].map((r) => r.querySelector('.kk').textContent + ' ' + r.querySelector('.kd').textContent);
+  enterSolo();
+  soloState({ dice: [2, 3, 3, 5, 6], rolls: 2, rolled: true });
+
+  key('Slash', '?');
+  check('솔로: ? 로 열림', open());
+  const solo = rows();
+  for (const k of ['Space', '1 ~ 5', 'Q ~ ]', 'H', 'Backspace', 'Enter', 'Esc', '?']) {
+    check('솔로 목록에 ' + k, solo.some((r) => r.startsWith(k + ' ')), solo.join(' | '));
+  }
+  check('솔로: 열린 창 스크롤 없음', fits(), sizeOf());
+  const rollsBefore = state.rolls;
+  key('Space', ' ');
+  check('열려 있는 동안 다른 단축키(Space) 막힘', state.rolls === rollsBefore, state.rolls);
+  key('Slash', '?');
+  check('? 로 닫힘', !open());
+  key('Slash', '?');
+  key('Escape', 'Escape');
+  check('Esc 로 닫힘', !open());
+  check('Esc 는 도움말만 닫고 솔로 화면 유지', !$('#app').classList.contains('hidden'));
+  const hint = $('#keys-hint-solo');
+  check('솔로 하단 ? 힌트 있음', !!hint);
+  if (hint) {
+    hint.click();
+    check('솔로 하단 ? 클릭으로 열림', open());
+    key('Escape', 'Escape');
+  }
+  check('솔로 하단(힌트 포함) 스크롤 없음', fits(), sizeOf());
+  return list;
+};
+
+// ── 단계 keysmp: 단축키 도움말 — 멀티 (#88, 270×380) ──
+window.__ydTest.keysmp = async () => {
+  const { $, collector, key, fits, sizeOf } = window.__ydT;
+  const { list, check } = collector();
+  const open = () => !!$('#keys-help') && !$('#keys-help').classList.contains('hidden');
+  const rows = () => [...document.querySelectorAll('#keys-help .krow')].map((r) => r.querySelector('.kk').textContent + ' ' + r.querySelector('.kd').textContent);
+  const savedRpc = rpc;
+  rpc = async () => null; // 네트워크 없음
+  mpUserId = 'u-me';
+  mpPlayers = [
+    { id: 'p0', userId: 'u-me', seat: 0, displayName: '나', isHost: true, connected: true, scorecard: { scores: {} } },
+    { id: 'p1', userId: 'u-op', seat: 1, displayName: '상대', isHost: false, connected: true, scorecard: { scores: {} } },
+  ];
+  recomputeMySeat();
+  mpRoom = { id: 'k1', code: 'KEY123', status: 'playing', helperAllowed: false, rulePreset: 'default', maxPlayers: 4, hostId: 'u-me', currentSeat: 0, round: 3, dice: [2, 3, 3, 5, 6], held: [false, false, false, false, false], rollsUsed: 1, winnerSeat: null, isTie: false };
+  showScreen('mp-game');
+  renderMpGame();
+
+  // 1) 멀티 게임
+  key('Slash', '?');
+  check('멀티 게임: ? 로 열림', open());
+  const game = rows();
+  for (const k of ['Space', '1 ~ 5', 'Q ~ ]', '` 백틱', '▲ / ▼', 'H', 'Esc', '?']) {
+    check('멀티 게임 목록에 ' + k, game.some((r) => r.startsWith(k + ' ')), game.join(' | '));
+  }
+  check('멀티 게임: H 는 조건 표기', game.some((r) => r.startsWith('H ') && r.includes('헬퍼 허용 방')), game.join(' | '));
+  check('멀티 게임: 열린 창 스크롤 없음', fits(), sizeOf());
+  const heldBefore = JSON.stringify(mpRoom.held);
+  key('Digit1', '1');
+  check('열려 있는 동안 멀티 단축키(1) 막힘', JSON.stringify(mpRoom.held) === heldBefore, JSON.stringify(mpRoom.held));
+  key('Escape', 'Escape');
+  check('Esc 로 닫힘', !open());
+  const hint = $('#keys-hint-mp');
+  check('멀티 하단 ? 힌트 있음', !!hint);
+  if (hint) { hint.click(); check('멀티 하단 ? 클릭으로 열림', open()); key('Escape', 'Escape'); }
+  check('멀티 게임 하단(힌트 포함) 스크롤 없음', fits(), sizeOf());
+
+  // 2) 결과 화면: Enter 설명은 실제 버튼 이름을 따름
+  mpRoom = { ...mpRoom, status: 'finished', winnerSeat: 0 };
+  showScreen('mp-over');
+  key('Slash', '?');
+  const over = rows();
+  const againLabel = $('#mp-again').firstChild.textContent.trim();
+  check('결과 화면: Enter = ' + againLabel, over.some((r) => r === 'Enter ' + againLabel), over.join(' | '));
+  key('Escape', 'Escape');
+
+  // 3) 입력란 포커스 중엔 열리지 않음(대기실 닉네임 입력)
+  mpRoom = null;
+  showScreen('mp-lobby');
+  renderLobby();
+  $('#mp-name').focus();
+  key('Slash', '?');
+  check('입력 중엔 ? 로 안 열림', !open());
+  $('#mp-name').blur();
+  key('Slash', '?');
+  check('대기실: ? 로 열림', open());
+  key('Escape', 'Escape');
+
+  // 정리
+  rpc = savedRpc;
+  mpRoom = null; mpPlayers = []; mySeat = null; mpUserId = null;
+  showScreen('mp-lobby');
+  return list;
+};

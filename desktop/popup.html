@@ -215,6 +215,14 @@
       .mp-chat-toggle { position: relative; }
       .mp-chat-badge { position: absolute; top: -3px; right: -3px; min-width: 13px; height: 13px; padding: 0 3px; border-radius: 7px; background: var(--emph); color: var(--bg); font-size: 8px; font-weight: 700; display: grid; place-items: center; line-height: 1; }
       .mp-chat { position: absolute; inset: 0; z-index: 20; background: var(--bg); display: flex; flex-direction: column; padding: 7px 8px 8px; gap: 6px; }
+      /* 단축키 도움말(#88): 창 전체를 덮음(투명도 팝오버 z 50 보다 아래) */
+      .keys-help { position: fixed; inset: 0; z-index: 45; background: var(--bg); display: flex; flex-direction: column; padding: 7px 8px 8px; gap: 8px; }
+      .keys-list { flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+      .krow { display: flex; gap: 8px; align-items: baseline; font-size: 11px; }
+      .krow .kk { flex: 0 0 62px; text-align: right; font-weight: 600; color: var(--txt); white-space: nowrap; }
+      .krow .kd { color: var(--mut); min-width: 0; }
+      .keys-hint { border: 1px solid var(--line); background: var(--panel2); color: var(--mut); border-radius: 4px; padding: 0 5px; font-size: 10px; line-height: 15px; cursor: pointer; }
+      .keys-hint:hover { color: var(--txt); }
       .mp-chat-msgs { flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 2px 1px; }
       .mp-chat-empty { margin: auto; color: var(--mut); font-size: 11px; text-align: center; padding: 0 12px; }
       .mp-chat-msg { display: flex; flex-direction: column; align-items: flex-start; max-width: 88%; }
@@ -270,6 +278,7 @@
         <span class="total" id="total">0<small> 점</small></span>
         <button class="rule-chip" id="rule-toggle" title="규칙 전환 (새 게임)" tabindex="-1">기본 룰</button>
         <span id="turn">1 / 12</span>
+        <button class="keys-hint" id="keys-hint-solo" title="단축키 (?)" tabindex="-1">?</button>
         <button class="new" id="new" title="새로" tabindex="-1">↺ 새로</button>
       </div>
       <div class="helper-line hidden" id="helper-line"><span class="act"></span><span class="exp"></span></div>
@@ -328,6 +337,7 @@
             <span class="total" id="mp-total">0<small> 점</small></span>
             <span id="mp-round">1 / 12</span>
             <span class="mp-hint" title="상대 점수 보기"><span class="k">`</span> 상대</span>
+            <button class="keys-hint" id="keys-hint-mp" title="단축키 (?)" tabindex="-1">?</button>
           </div>
           <div class="helper-line hidden" id="mp-helper-line"><span class="act"></span><span class="exp"></span></div>
           <div class="lb-msg" id="mp-game-msg"></div>
@@ -389,6 +399,17 @@
         <div class="lblist" id="lb-list"></div>
         <button class="again" id="lb-close" tabindex="-1">닫기<span class="k">Esc</span></button>
       </div>
+    </div>
+
+    <!-- 단축키 도움말(#88): ? 키 또는 하단 ? 로 열고 ? / Esc 로 닫음. 목록은 지금 화면 기준 -->
+    <div id="keys-help" class="keys-help hidden">
+      <div class="top">
+        <span class="logo" id="keys-title">단축키</span>
+        <div class="top-btns">
+          <button class="x" id="keys-close" title="닫기 (Esc)" tabindex="-1"><span class="k">Esc</span>✕</button>
+        </div>
+      </div>
+      <div class="keys-list" id="keys-list"></div>
     </div>
 
     <!-- 투명도 슬라이더 팝오버(헤더 🔅 공용; 창 전체 투명도 조절. 최소 30%) -->
@@ -1862,9 +1883,62 @@
         }
       });
 
+      // ── 단축키 도움말(#88) ── ? 키(입력란, 채팅 입력 중 제외) 또는 하단 ? 로 열고 ? / Esc 로 닫음.
+      // 목록은 지금 화면 기준. 위의 솔로, 멀티 keydown 처리를 바꾸면 여기 목록도 같이 고침.
+      const KEYS_CHAT = [['Enter', '채팅 보내기 (채팅 창에서)'], ['Esc', '채팅 닫기 (채팅 창에서)']];
+      function keysHelpRows(screen) {
+        const tail = [['Esc', '창 숨기기'], ['?', '이 도움말 열기 / 닫기']];
+        if (screen === 'solo') {
+          return [
+            ['Space', '굴리기'], ['1 ~ 5', '주사위 보관 / 해제'], ['Q ~ ]', '칸 기록 (칸 이름 앞 글자)'],
+            ['H', '헬퍼 켜기 / 끄기'], ['Backspace', '되돌리기'], ['Enter', '결과 화면: 새 게임 (닉네임 입력 중이면 등록)'],
+          ].concat(tail);
+        }
+        if (screen === 'mp-game') {
+          return [
+            ['Space', '굴리기 (내 차례)'], ['1 ~ 5', '주사위 보관 / 해제 (내 차례)'], ['Q ~ ]', '칸 기록 (내 차례)'],
+            // 방향키는 ▲ / ▼ 로 표기(가는 ↑↓ 는 작은 글씨에서 색 번짐이 보임), 백틱은 한 글자라 잘 안 보여 이름을 붙임.
+            ['` 백틱', '상대 점수 패널 열기 / 닫기'], ['▲ / ▼', '패널에서 플레이어 고르기'],
+            ['H', '헬퍼 켜기 / 끄기 (헬퍼 허용 방, 내 차례)'],
+          ].concat(tail, KEYS_CHAT);
+        }
+        if (screen === 'mp-over') {
+          // Enter 설명은 실제 버튼 이름을 그대로 씀(버튼 문구가 바뀌어도 맞게).
+          const again = document.getElementById('mp-again');
+          return [['Enter', (again && again.firstChild ? again.firstChild.textContent : '').trim()]].concat(tail);
+        }
+        return tail.concat(KEYS_CHAT); // 대기실
+      }
+      const KEYS_TITLE = { solo: '단축키 (솔로)', 'mp-game': '단축키 (멀티 게임)', 'mp-over': '단축키 (결과)', 'mp-lobby': '단축키 (대기실)' };
+      function openKeysHelp() {
+        const screen = currentScreenName();
+        document.getElementById('keys-title').textContent = KEYS_TITLE[screen] || '단축키';
+        document.getElementById('keys-list').innerHTML = keysHelpRows(screen)
+          .map(([k, d]) => `<div class="krow"><span class="kk">${escapeHtml(k)}</span><span class="kd">${escapeHtml(d)}</span></div>`)
+          .join('');
+        document.getElementById('keys-help').classList.remove('hidden');
+      }
+      function closeKeysHelp() { document.getElementById('keys-help').classList.add('hidden'); }
+      // 캡처 단계에서 먼저 처리: 열려 있는 동안은 다른 단축키를 막고, ? / Esc 만 닫기로 씀.
+      document.addEventListener('keydown', (e) => {
+        if (!document.getElementById('keys-help').classList.contains('hidden')) {
+          e.preventDefault(); e.stopImmediatePropagation();
+          if (e.key === 'Escape' || e.key === '?') closeKeysHelp();
+          return;
+        }
+        if (e.key !== '?') return;
+        const tag = (document.activeElement && document.activeElement.tagName) || '';
+        if (tag === 'INPUT' || mpChatOpen) return; // 입력 중엔 그대로 글자 입력
+        e.preventDefault(); e.stopImmediatePropagation();
+        openKeysHelp();
+      }, true);
+      document.getElementById('keys-hint-solo').onclick = openKeysHelp;
+      document.getElementById('keys-hint-mp').onclick = openKeysHelp;
+      document.getElementById('keys-close').onclick = closeKeysHelp;
+
       // 트레이 메뉴(싱글/멀티)가 보낸 모드 구독. 창 재표시 때마다 투명도 팝오버는 닫힌 상태로 리셋.
       if (window.yd && window.yd.onMode) {
-        window.yd.onMode((mode) => { closeOpacityPop(); if (mode === 'mp') enterMp(); else enterSolo(); });
+        window.yd.onMode((mode) => { closeOpacityPop(); closeKeysHelp(); if (mode === 'mp') enterMp(); else enterSolo(); });
       }
 
       // 테마: 메인(settings.json)이 단일 출처 — 로드/변경 시 받아 적용(localStorage 캐시도 동기화).
