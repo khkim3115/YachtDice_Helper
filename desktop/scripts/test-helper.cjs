@@ -5,13 +5,13 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, ipcMain } = require('electron');
 
 const DESKTOP = path.join(__dirname, '..');
 const OUT = process.env.YD_TEST_OUT || path.join(os.tmpdir(), 'yd-test-helper.json');
 const SOLO = [270, 358]; // main.js SOLO_W/SOLO_H
 const MP = [270, 380]; // main.js MP_W/MP_H
-const PHASES = [['solo', SOLO], ['governance', SOLO], ['mp', MP], ['handoff', MP], ['mphold', MP], ['mplobby', MP], ['keys', SOLO], ['keysmp', MP]];
+const PHASES = [['solo', SOLO], ['governance', SOLO], ['mp', MP], ['handoff', MP], ['mphold', MP], ['mplobby', MP], ['keys', SOLO], ['keysmp', MP], ['chatside', MP]];
 
 let done = false;
 function finish(report) {
@@ -37,6 +37,13 @@ app.whenReady().then(async () => {
   const win = new BrowserWindow({
     width: SOLO[0], height: SOLO[1], show: false, frame: false, resizable: false,
     webPreferences: { contextIsolation: true, nodeIntegration: false, preload: path.join(DESKTOP, 'preload.js') },
+  });
+  // main.js 의 yd-side 처럼 사이드바(상대 점수, 채팅)를 열고 닫을 때 창 폭만 바꾼다(270 ↔ 410, main.js MP_W/MP_W_WIDE).
+  // 숨은 창은 줄인 폭이 페이지에 늦게 반영돼서, 마지막 요청값도 페이지(window.__ydSideReq)에 남겨 검사에 씀.
+  ipcMain.on('yd-side', (_e, show) => {
+    if (win.isDestroyed()) return;
+    win.setSize(show ? 410 : 270, win.getSize()[1]);
+    win.webContents.executeJavaScript('window.__ydSideReq = ' + (show ? 'true' : 'false')).catch(() => {});
   });
   await win.loadFile(path.join(DESKTOP, 'popup.html'));
   // 마지막 식이 함수라 결과 직렬화가 실패하지 않도록 끝에 true 를 붙인다.
