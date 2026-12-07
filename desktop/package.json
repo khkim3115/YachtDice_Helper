@@ -1,6 +1,6 @@
 {
   "name": "yacht-dice-desktop",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "private": true,
   "description": "Yacht Dice 트레이 앱",
   "main": "main.js",
