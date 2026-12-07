@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { RULE_PRESETS } from '../core/rules';
 import { useAppStore } from '../store/appStore';
-import { useMultiplayerStore } from '../store/multiplayerStore';
+import { mpScreenFor, useMultiplayerStore } from '../store/multiplayerStore';
 import { Header } from './Header';
 import { ChatPanel } from './ChatPanel';
 
@@ -13,20 +13,19 @@ export function Lobby() {
   const startGame = useMultiplayerStore((s) => s.startGame);
   const leave = useMultiplayerStore((s) => s.leave);
   const error = useMultiplayerStore((s) => s.error);
+  const resultOpen = useMultiplayerStore((s) => s.resultOpen);
 
-  // 상태 전환: 시작되면 게임 화면 / 방이 사라지면 홈.
+  // 상태 전환: 시작되면 게임 화면, 방이 사라지면 홈. 결과 화면을 닫고 온 끝난 방(되돌리기 요청 중)은 대기실 유지(#83).
   useEffect(() => {
-    if (!room || room.status === 'abandoned') {
-      setScreen('home');
-    } else if (room.status === 'playing' || room.status === 'finished') {
-      setScreen('mpgame');
-    }
-  }, [room, setScreen]);
+    const target = mpScreenFor(room, resultOpen);
+    if (target !== 'lobby') setScreen(target);
+  }, [room, resultOpen, setScreen]);
 
   if (!room) return null;
 
   const isHost = room.hostId === myUserId;
-  const canStart = isHost && players.length >= 2;
+  // 대기실로 되돌리는 중(아직 finished)에는 시작 불가.
+  const canStart = isHost && players.length >= 2 && room.status === 'lobby';
   const slots = Array.from({ length: room.maxPlayers }, (_, i) => players.find((p) => p.seat === i));
 
   async function onLeave() {

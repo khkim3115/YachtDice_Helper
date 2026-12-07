@@ -30,12 +30,42 @@ const fake = vi.hoisted(() => {
     state.handlers = {};
     state.failNext = null;
   }
+  const event = (table: string, row: Row) =>
+    state.events.push({ eventType: 'UPDATE', schema: 'public', table, new: clone(row), old: { id: row.id }, commit_timestamp: '2026-12-07T00:00:00Z', errors: null });
+  // 서버 쪽 변화(다른 사람의 동작 포함): 상태를 바꾸고 rooms, room_players 이벤트를 쌓음.
+  function serverFinish() {
+    state.players[0].scorecard = { scores: { ones: 3 } };
+    state.players[1].scorecard = { scores: { ones: 4 } };
+    Object.assign(state.room, { status: 'finished', round: 12, current_seat: null, winner_seat: 1, is_tie: false, dice: [], held: [], rolls_used: 0 });
+    for (const p of state.players) event('room_players', p);
+    event('rooms', state.room);
+  }
+  // 서버 return_to_lobby 와 같은 순서: 나간 사람 삭제, 점수판 초기화(room_players) 뒤 방 상태(rooms).
+  function serverReturnToLobby(removeSeat?: number) {
+    if (removeSeat !== undefined) {
+      const gone = state.players.find((p) => p.seat === removeSeat)!;
+      state.players = state.players.filter((p) => p !== gone);
+      state.events.push({ eventType: 'DELETE', schema: 'public', table: 'room_players', new: {}, old: { id: gone.id }, commit_timestamp: '2026-12-07T00:00:00Z', errors: null });
+    }
+    for (const p of state.players) { p.scorecard = { scores: {} }; event('room_players', p); }
+    Object.assign(state.room, { status: 'lobby', round: 0, current_seat: null, winner_seat: null, is_tie: false, dice: [], held: [], rolls_used: 0, turn_started_at: null });
+    event('rooms', state.room);
+  }
+  function serverStart() {
+    Object.assign(state.room, { status: 'playing', current_seat: 0, round: 0 });
+    event('rooms', state.room);
+  }
   function apply(r: Rpc) {
     const room = state.room;
     if (state.failNext) {
       const message = state.failNext;
       state.failNext = null;
       r.resolve({ data: null, error: { message } });
+      return;
+    }
+    if (r.name === 'return_to_lobby') {
+      serverReturnToLobby();
+      r.resolve({ data: null, error: null });
       return;
     }
     if (r.name === 'set_held') room.held = (r.params.p_held as boolean[]).slice();
@@ -68,7 +98,7 @@ const fake = vi.hoisted(() => {
     },
     removeChannel: () => Promise.resolve('ok'),
   };
-  return { state, reset, apply, client };
+  return { state, reset, apply, client, serverFinish, serverReturnToLobby, serverStart };
 });
 
 vi.mock('../lib/supabase', () => ({
@@ -77,7 +107,8 @@ vi.mock('../lib/supabase', () => ({
   ensureAnonSession: () => Promise.resolve('u-me'),
 }));
 
-import { useMultiplayerStore } from './multiplayerStore';
+import { mpScreenFor, useMultiplayerStore } from './multiplayerStore';
+import type { MpRoom } from './multiplayerStore';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const str = (a: boolean[]) => a.map((x) => (x ? 'H' : '.')).join('');
@@ -92,11 +123,14 @@ async function commit(prefer?: string) {
   fake.apply(r);
   await tick();
 }
-/** 쌓인 Realtime 이벤트 하나를 전달. */
+/** 쌓인 Realtime 이벤트 하나를 전달(테이블별 구독 콜백으로). */
 async function deliver() {
   const ev = fake.state.events.shift()!;
-  fake.state.handlers.rooms(ev);
+  fake.state.handlers[ev.table as string](ev);
   await tick();
+}
+async function deliverAll() {
+  while (fake.state.events.length) await deliver();
 }
 async function drain(prefer?: string) {
   for (let i = 0; i < 20; i++) {
@@ -141,5 +175,83 @@ describe('멀티 보관 동기화 (웹 스토어, #82)', () => {
     await drain();
     expect(store().error).toBe('no rerolls left');
     expect(str(store().room!.held)).toBe('.....');
+  });
+});
+
+describe('mpScreenFor (방 상태와 결과 화면 여부로 멀티 화면 결정, #83)', () => {
+  const r = (status: MpRoom['status']) => ({ status }) as MpRoom;
+  it.each([
+    ['방 없음', 'home', null, false],
+    ['방 종료(abandoned)', 'home', r('abandoned'), true],
+    ['게임 중', 'mpgame', r('playing'), false],
+    ['끝남 + 결과 보는 중', 'mpgame', r('finished'), true],
+    ['끝남 + 결과 닫음(되돌리기 요청 중)', 'lobby', r('finished'), false],
+    ['대기실 + 아직 결과 보는 중', 'mpgame', r('lobby'), true],
+    ['대기실 + 결과 닫음', 'lobby', r('lobby'), false],
+  ] as const)('%s → %s', (_name, want, room, open) => {
+    expect(mpScreenFor(room, open)).toBe(want);
+  });
+});
+
+describe('판이 끝난 뒤 대기실로 (웹 스토어, #83)', () => {
+  async function finish() {
+    fake.serverFinish();
+    await deliverAll();
+  }
+
+  it('게임이 끝나면 결과 화면이 열리고 결과 스냅샷이 생김', async () => {
+    await finish();
+    expect(store().resultOpen).toBe(true);
+    expect(store().result?.players.map((p) => p.scorecard.scores.ones)).toEqual([3, 4]);
+  });
+
+  it('다른 사람이 대기실로 되돌려도 내 결과 화면과 점수는 그대로', async () => {
+    await finish();
+    fake.serverReturnToLobby(); // 다른 멤버가 먼저 되돌림
+    await deliverAll();
+    expect(store().room!.status).toBe('lobby');
+    expect(store().resultOpen).toBe(true);
+    expect(store().result?.room.status).toBe('finished');
+    expect(store().result?.players.map((p) => p.scorecard.scores.ones)).toEqual([3, 4]);
+    expect(mpScreenFor(store().room, store().resultOpen)).toBe('mpgame');
+  });
+
+  it('되돌릴 때 나간 사람 행이 방 상태보다 먼저 지워져도 결과에는 그대로 남음', async () => {
+    await finish();
+    fake.serverReturnToLobby(1); // 상대(좌석 1)가 종료 후 나가서 정리됨
+    await deliverAll();
+    expect(store().players.map((p) => p.seat)).toEqual([0]);
+    expect(store().result?.players.map((p) => [p.seat, p.scorecard.scores.ones])).toEqual([[0, 3], [1, 4]]);
+  });
+
+  it('대기실로를 누르면 결과 화면이 닫히고 서버에 return_to_lobby 를 보냄', async () => {
+    await finish();
+    const done = store().returnToLobby();
+    expect(store().resultOpen).toBe(false);
+    expect(mpScreenFor(store().room, store().resultOpen)).toBe('lobby');
+    await tick();
+    expect(fake.state.rpcs.map((x) => [x.name, x.params.p_room])).toEqual([['return_to_lobby', 'r1']]);
+    await drain();
+    await done;
+    expect(store().room!.status).toBe('lobby');
+  });
+
+  it('이미 대기실이면 대기실로는 서버 호출 없이 화면만 닫음', async () => {
+    await finish();
+    fake.serverReturnToLobby();
+    await deliverAll();
+    await store().returnToLobby();
+    await tick();
+    expect(fake.state.rpcs).toEqual([]);
+    expect(store().resultOpen).toBe(false);
+  });
+
+  it('결과를 보는 중에 방장이 새 게임을 시작하면 결과 화면이 닫히고 게임으로', async () => {
+    await finish();
+    fake.serverReturnToLobby();
+    fake.serverStart();
+    await deliverAll();
+    expect(store().resultOpen).toBe(false);
+    expect(mpScreenFor(store().room, store().resultOpen)).toBe('mpgame');
   });
 });

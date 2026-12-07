@@ -9,24 +9,26 @@ import { SubmitScoreModal } from './SubmitScoreModal';
 
 export function MpGameOver() {
   const setScreen = useAppStore((s) => s.setScreen);
-  const room = useMultiplayerStore((s) => s.room);
-  const players = useMultiplayerStore((s) => s.players);
+  // 결과는 스냅샷으로 표시(#83): 다른 사람이 먼저 대기실로 되돌려 방이 초기화돼도 내가 닫을 때까지 이번 판 결과 유지.
+  const result = useMultiplayerStore((s) => s.result);
   const myUserId = useMultiplayerStore((s) => s.myUserId);
   const leave = useMultiplayerStore((s) => s.leave);
+  const returnToLobby = useMultiplayerStore((s) => s.returnToLobby);
   const recordMpResultIfNeeded = useMultiplayerStore((s) => s.recordMpResultIfNeeded);
   const [submitOpen, setSubmitOpen] = useState(false);
-  // 이번 게임 점수를 이미 등록했는지(재등록 방지). MpGameOver 는 "홈으로" 전까지 유지되므로 local state 로 충분.
+  // 이번 게임 점수를 이미 등록했는지(재등록 방지). MpGameOver 는 결과를 닫을 때까지 유지되므로 local state 로 충분.
   const [submitted, setSubmitted] = useState(false);
   const [myAvg, setMyAvg] = useState<{ avg: number | null; count: number; best: number } | null>(null);
 
   useEffect(() => {
-    if (!room) return;
+    if (!result) return;
     recordMpResultIfNeeded();
-    const b = loadStats()[bucketKey('multi', room.rulePreset)];
+    const b = loadStats()[bucketKey('multi', result.room.rulePreset)];
     setMyAvg({ avg: averageOf(b), count: b.count, best: b.best });
-  }, [room?.rulePreset, recordMpResultIfNeeded, players]);
+  }, [result, recordMpResultIfNeeded]);
 
-  if (!room) return null;
+  if (!result) return null;
+  const { room, players } = result;
 
   const rules = RULE_PRESETS[room.rulePreset].config;
   const ranked = players
@@ -37,7 +39,7 @@ export function MpGameOver() {
   const me = ranked.find((r) => r.p.userId === myUserId);
   const canRegister = !room.helperAllowed && !!me;
 
-  async function onHome() {
+  async function onLeave() {
     await leave();
     setScreen('home');
   }
@@ -84,9 +86,15 @@ export function MpGameOver() {
             </button>
           ))}
 
-        <button className="again-btn" onClick={() => void onHome()}>
-          홈으로
-        </button>
+        <div className="go-actions">
+          <button className="ghost-btn" onClick={() => void onLeave()}>
+            방 나가기
+          </button>
+          {/* 같은 방, 같은 멤버로 대기실(채팅 유지). 화면 전환은 MultiplayerGame 이 mpScreenFor 로 처리. */}
+          <button className="again-btn" onClick={() => void returnToLobby()}>
+            대기실로
+          </button>
+        </div>
       </div>
 
       {submitOpen && me && (

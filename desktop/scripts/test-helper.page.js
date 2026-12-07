@@ -589,6 +589,142 @@ window.__ydTest.mphold = async () => {
   return list;
 };
 
+// ── 단계 mplobby: 판이 끝난 뒤 대기실로 (#83, 270×380) ──
+// 결과 화면은 각자 닫을 때까지 유지, 누구든 '대기실로' 누르면 방이 대기실이 됨(서버 return_to_lobby).
+window.__ydTest.mplobby = async () => {
+  const { $, collector, key } = window.__ydT;
+  const { list, check } = collector();
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const hidden = (sel) => $(sel).classList.contains('hidden');
+  const saved = { rpc, from: mpc.from, fetch: window.fetch };
+  let srv = null;
+  rpc = (name, p) => new Promise((resolve, reject) => srv.rpcs.push({ name, p, resolve, reject }));
+  mpc.from = (table) => {
+    const q = {};
+    q.select = () => q;
+    q.eq = () => q;
+    const run = () => new Promise((resolve) => srv.reads.push({ snap: table === 'rooms' ? clone(srv.room) : clone(srv.players), resolve }));
+    q.maybeSingle = run;
+    q.order = run;
+    return q;
+  };
+  function setup(round) {
+    handleRoomGone();
+    srv = {
+      room: {
+        id: 'L' + round, code: 'LOB' + round, status: 'playing', helper_allowed: false, rule_preset_id: 'default', max_players: 4,
+        host_id: 'u-me', current_seat: 0, round: 11, dice: [2, 3, 3, 5, 6], held: [false, false, false, false, false], rolls_used: 1,
+        winner_seat: null, is_tie: false, turn_started_at: '2026-12-07T00:00:00Z', created_at: '2026-12-07T00:00:00Z', updated_at: '2026-12-07T00:00:00Z',
+      },
+      players: [
+        { id: 'p0', room_id: 'L' + round, user_id: 'u-me', seat: 0, display_name: '나', is_host: true, connected: true, last_seen_at: '2026-12-07T00:00:00Z', scorecard: { scores: {} } },
+        { id: 'p1', room_id: 'L' + round, user_id: 'u-op', seat: 1, display_name: '상대', is_host: false, connected: true, last_seen_at: '2026-12-07T00:00:00Z', scorecard: { scores: {} } },
+      ],
+      rpcs: [], reads: [],
+    };
+    mpUserId = 'u-me';
+    mpRoom = mapRoom(clone(srv.room));
+    mpPlayers = srv.players.map((p) => mapPlayer(clone(p)));
+    recomputeMySeat();
+    routeMpScreen();
+    renderMp();
+  }
+  // 서버 변화(다른 사람 동작 포함) 뒤 Realtime 이벤트 1건 → 조회 응답까지.
+  async function event() {
+    refetchRoom();
+    await tick();
+    for (const r of srv.reads.splice(0)) r.resolve({ data: r.snap, error: null });
+    await tick();
+  }
+  function serverFinish() {
+    srv.players[0].scorecard = { scores: { ones: 3 } };
+    srv.players[1].scorecard = { scores: { ones: 4 } };
+    Object.assign(srv.room, { status: 'finished', round: 12, current_seat: null, winner_seat: 1, dice: [], held: [], rolls_used: 0 });
+  }
+  function serverReturnToLobby() {
+    for (const p of srv.players) p.scorecard = { scores: {} };
+    Object.assign(srv.room, { status: 'lobby', round: 0, current_seat: null, winner_seat: null, is_tie: false, turn_started_at: null });
+  }
+  async function commit() {
+    await tick();
+    const r = srv.rpcs.shift();
+    if (r.name === 'return_to_lobby') serverReturnToLobby();
+    else if (r.name === 'start_game') Object.assign(srv.room, { status: 'playing', current_seat: 0, round: 0 });
+    r.resolve(null);
+    await tick();
+  }
+
+  // 1) 끝나면 결과 화면
+  setup(1);
+  serverFinish(); await event();
+  check('끝나면 결과 화면', currentScreenName() === 'mp-over', currentScreenName());
+  check('결과: 내 점수 3, 상대 승', $('#mp-final').textContent === '3' && $('#mp-result').textContent.includes('상대 승'), $('#mp-final').textContent + ' / ' + $('#mp-result').textContent);
+  check('결과 화면(버튼 2개 + 등록) 스크롤 없음', window.__ydT.fits(), window.__ydT.sizeOf());
+
+  // 2) 다른 사람이 먼저 대기실로 되돌려도 내 결과 화면 유지
+  serverReturnToLobby(); await event();
+  check('다른 사람이 되돌려도 결과 화면 유지', currentScreenName() === 'mp-over', currentScreenName());
+  check('결과 점수, 승자 그대로', $('#mp-final').textContent === '3' && $('#mp-result').textContent.includes('상대 승'), $('#mp-final').textContent + ' / ' + $('#mp-result').textContent);
+  // 2-1) 결과 스냅샷으로 리더보드 등록(라이브 점수판은 이미 비었음)
+  let sentScore = null;
+  window.fetch = (url, opts) => {
+    if (String(url).includes('submit_score')) { sentScore = JSON.parse(opts.body).p_score; return Promise.resolve(new Response('{}', { status: 200 })); }
+    return saved.fetch(url, opts);
+  };
+  $('#mp-lb-name').value = 'tester';
+  await mpSubmitScore();
+  window.fetch = saved.fetch;
+  check('되돌린 뒤에도 이번 판 점수로 리더보드 등록', sentScore === 3, sentScore);
+  // 3) 이미 대기실이면 '대기실로' 는 서버 호출 없이 대기실 화면
+  $('#mp-again').click(); await tick();
+  check('이미 대기실이면 서버 호출 없음', srv.rpcs.length === 0, srv.rpcs.map((r) => r.name));
+  check('대기실 화면(방 보기)', currentScreenName() === 'mp-lobby' && !hidden('#mp-room') && hidden('#mp-entry'), currentScreenName());
+
+  // 4) 내가 먼저 '대기실로' → return_to_lobby, 되돌리는 동안 시작 버튼 잠김, 이후 대기실 유지
+  setup(2);
+  serverFinish(); await event();
+  $('#mp-again').click(); await tick();
+  check('대기실로 → return_to_lobby 전송', srv.rpcs.length === 1 && srv.rpcs[0].name === 'return_to_lobby' && srv.rpcs[0].p.p_room === 'L2', srv.rpcs.map((r) => r.name));
+  check('바로 대기실 화면', currentScreenName() === 'mp-lobby' && !hidden('#mp-room'), currentScreenName());
+  check('되돌리는 중엔 시작 버튼 잠김', $('#mp-start').disabled === true);
+  await commit(); await event();
+  check('되돌린 뒤에도 대기실 유지(결과로 안 돌아감)', currentScreenName() === 'mp-lobby', currentScreenName());
+  check('되돌린 뒤 방장은 시작 가능', $('#mp-start').disabled === false && !hidden('#mp-start'));
+
+  // 5) 결과 화면에서 Enter = 대기실로
+  setup(3);
+  serverFinish(); await event();
+  key('Enter', 'Enter'); await tick();
+  check('Enter → return_to_lobby', srv.rpcs.length === 1 && srv.rpcs[0].name === 'return_to_lobby', srv.rpcs.map((r) => r.name));
+  await commit(); await event();
+
+  // 6) 결과를 보는 중 방장이 새 게임 시작 → 게임 화면
+  setup(4);
+  serverFinish(); await event();
+  serverReturnToLobby(); await event();
+  Object.assign(srv.room, { status: 'playing', current_seat: 0, round: 0 }); await event();
+  check('결과 보는 중 새 게임 시작 → 게임 화면', currentScreenName() === 'mp-game', currentScreenName());
+
+  // 7) 결과 화면 '방 나가기' → leave_room 후 첫 로비(닉네임, 코드 입력)
+  setup(5);
+  serverFinish(); await event();
+  const leaveBtn = $('#mp-over-leave');
+  check('결과 화면에 방 나가기 버튼', !!leaveBtn);
+  if (leaveBtn) {
+    leaveBtn.click(); await tick();
+    check('방 나가기 → leave_room', srv.rpcs.length === 1 && srv.rpcs[0].name === 'leave_room', srv.rpcs.map((r) => r.name));
+    await commit();
+    check('방 나가기 → 첫 로비', currentScreenName() === 'mp-lobby' && !hidden('#mp-entry') && mpRoom === null, currentScreenName());
+  }
+
+  // 정리
+  rpc = saved.rpc; mpc.from = saved.from; window.fetch = saved.fetch;
+  handleRoomGone(); setLobbyMsg('');
+  mpUserId = null;
+  return list;
+};
+
 // ── 단계 keys: 단축키 도움말 — 솔로 (#88, 270×358) ──
 window.__ydTest.keys = async () => {
   const { $, collector, key, fits, sizeOf, soloState } = window.__ydT;
