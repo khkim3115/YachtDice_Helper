@@ -1461,3 +1461,119 @@ window.__ydTest.polish = async () => {
   showScreen('mp-lobby');
   return list;
 };
+
+// ── 단계 kibitzhold: 주사위 고정 훈수(#97) — 웹 multiplayerStore 와 같은 이벤트(kibitz_hold), payload, 규칙 (270×380) ──
+window.__ydTest.kibitzhold = async () => {
+  const { $, collector, key } = window.__ydT;
+  const { list, check } = collector();
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const saved = { rpc, from: mpc.from, channel: mpChannel };
+  const rpcCalls = [];
+  rpc = async (name) => { rpcCalls.push(name); return null; };
+  // 내가 보낸 broadcast 기록 + self:true 처럼 같은 받기 경로로 되돌림
+  const sent = [];
+  mpChannel = { send: (m) => { sent.push(clone(m)); if (m.event === 'kibitz_hold') onKibitzHold(clone(m.payload)); if (m.event === 'kibitz') onKibitz(clone(m.payload)); return Promise.resolve('ok'); } };
+  let srvRoom = null;
+  const srvPlayers = [
+    { id: 'p0', room_id: 'k1', user_id: 'u-me', seat: 0, display_name: '나', is_host: true, connected: true, scorecard: { scores: {} } },
+    { id: 'p1', room_id: 'k1', user_id: 'u-op', seat: 1, display_name: '상대', is_host: false, connected: true, scorecard: { scores: {} } },
+    { id: 'p2', room_id: 'k1', user_id: 'u-x', seat: 2, display_name: '광휘', is_host: false, connected: true, scorecard: { scores: {} } },
+  ];
+  mpc.from = (table) => {
+    const q = {};
+    q.select = () => q; q.eq = () => q;
+    q.maybeSingle = q.order = () => Promise.resolve({ data: table === 'rooms' ? clone(srvRoom) : clone(srvPlayers), error: null });
+    return q;
+  };
+  async function enter(opts) {
+    srvRoom = Object.assign({
+      id: 'k1', code: 'KIB097', status: 'playing', helper_allowed: false, rule_preset_id: 'default', max_players: 4, host_id: 'u-me',
+      current_seat: 1, round: 3, dice: [2, 3, 3, 5, 6], held: [false, false, false, false, false], rolls_used: 1,
+      winner_seat: null, is_tie: false, kibitz_allowed: true, nudge_allowed: true, turn_started_at: 't',
+    }, opts || {});
+    mpUserId = 'u-me';
+    mpKibitzHold = []; mpKibitz = [];
+    showScreen('mp-lobby');
+    mpRoom = { id: 'k1', status: 'lobby', code: '', dice: [], held: [], rollsUsed: 0 };
+    await refetchRoom();
+    await tick();
+  }
+  async function server(patch) { Object.assign(srvRoom, patch); await refetchRoom(); await tick(); }
+  const holdSent = () => sent.filter((m) => m.event === 'kibitz_hold').map((m) => m.payload);
+  const H = (s) => [...s].map((c) => c === 'H');
+  const fromX = (held, over) => Object.assign({ userId: 'u-x', displayName: '광휘', seat: 1, round: 3, roll: 1, held, ts: 1 }, over || {});
+  const dieEl = (i) => $('#mp-dice').children[i];
+  const marks = () => [0, 1, 2, 3, 4].map((i) => { const t = dieEl(i).querySelector('.kib-n'); return dieEl(i).classList.contains('kib') ? (t ? t.textContent : '?') : '.'; }).join('');
+
+  check('고정 훈수 함수 정의됨', typeof onKibitzHold === 'function' && typeof mpToggleKibitzHold === 'function');
+  if (typeof onKibitzHold !== 'function') { rpc = saved.rpc; mpc.from = saved.from; mpChannel = saved.channel; mpRoom = null; mpPlayers = []; mySeat = null; mpUserId = null; showScreen('mp-lobby'); return list; }
+  // 1) 상대 차례(굴린 뒤): 1~5 키, 주사위 클릭 = 고정 훈수. 실제 보관, set_held 는 그대로
+  await enter();
+  check('(전제) 상대 차례 게임 화면', currentScreenName() === 'mp-game' && mpOtherTurn(), currentScreenName());
+  key('Digit1', '1');
+  check('1 키 → 고정 훈수 보냄(웹과 같은 payload)', JSON.stringify(holdSent()) === JSON.stringify([{ userId: 'u-me', displayName: '나', seat: 1, round: 3, roll: 1, held: H('H....'), ts: holdSent()[0] && holdSent()[0].ts }]), JSON.stringify(holdSent()));
+  dieEl(3).click();
+  check('주사위 클릭 → 4번도 추가', JSON.stringify((holdSent().at(-1) || {}).held) === JSON.stringify(H('H..H.')), JSON.stringify(holdSent().at(-1)));
+  check('내 고정 훈수 표시(점선, 사람 수)', marks() === '1..1.', marks());
+  check('실제 보관, set_held 는 그대로', mpRoom.held.every((h) => !h) && !rpcCalls.includes('set_held') && dieEl(0).classList.contains('held') === false, JSON.stringify(rpcCalls));
+  check('전체 이름은 title', (dieEl(0).querySelector('.kib-n') || {}).title === '나 고정 훈수');
+  // 2) 다른 사람 고정 훈수도 받아 주사위별 사람 수
+  onKibitzHold(fromX(H('H.H..')));
+  check('다른 사람 고정 훈수 받음(주사위별 사람 수)', marks() === '2.11.', marks());
+  check('여러 명이면 title 에 모두', (dieEl(0).querySelector('.kib-n') || {}).title === '나, 광휘 고정 훈수', (dieEl(0).querySelector('.kib-n') || {}).title);
+  // 3) 다시 누르면 빼고, 모두 빼면 내 훈수 없어짐
+  key('Digit1', '1'); key('Digit4', '4');
+  check('모두 빼면 내 표시 사라짐(광휘 것만)', marks() === '1.1..' && JSON.stringify((holdSent().at(-1) || {}).held) === JSON.stringify(H('.....')), marks());
+  // 4) 받지 않는 것: 지난 굴림, 지난 차례, 차례인 사람, 방 멤버 아님, 잘못된 모양
+  onKibitzHold(fromX(H('....H'), { roll: 2 }));
+  onKibitzHold(fromX(H('....H'), { round: 2 }));
+  onKibitzHold(fromX(H('....H'), { seat: 0 }));
+  onKibitzHold(fromX(H('....H'), { userId: 'u-op' }));
+  onKibitzHold(fromX(H('....H'), { userId: 'u-zz' }));
+  onKibitzHold(fromX(H('...H')));
+  onKibitzHold(fromX([0, 0, 0, 0, 1]));
+  check('지난 굴림, 차례, 차례인 사람, 멤버 아님, 잘못된 모양은 무시', marks() === '1.1..', marks());
+  // 5) 다시 굴리면, 차례가 바뀌면 사라짐
+  await server({ rolls_used: 2, dice: [6, 6, 1, 2, 3] });
+  check('다시 굴리면 고정 훈수 사라짐', marks() === '.....' && mpKibitzHold.length === 0, marks());
+  key('Digit2', '2');
+  check('새 굴림 번호로 보냄', (holdSent().at(-1) || {}).roll === 2, JSON.stringify(holdSent().at(-1)));
+  await server({ current_seat: 2, rolls_used: 1, dice: [1, 1, 1, 1, 1] });
+  check('차례가 바뀌면 사라짐', mpKibitzHold.length === 0);
+  // 6) 보내지 않는 때: 굴리기 전, 마지막 굴림 뒤, 내 차례(1 키는 보관)
+  const n0 = holdSent().length;
+  await server({ rolls_used: 0, dice: [], held: [] });
+  key('Digit1', '1');
+  await server({ rolls_used: 3, dice: [1, 2, 3, 4, 5], held: [false, false, false, false, false] });
+  key('Digit1', '1');
+  check('굴리기 전, 마지막 굴림 뒤에는 안 보냄', holdSent().length === n0, holdSent().length - n0);
+  await server({ current_seat: 0, rolls_used: 1, dice: [1, 2, 3, 4, 5], held: [false, false, false, false, false] });
+  key('Digit1', '1');
+  await tick(); await tick();
+  check('내 차례 1 키는 실제 보관(고정 훈수 아님)', holdSent().length === n0 && mpRoom.held[0] === true, JSON.stringify(mpRoom.held));
+  // 7) 칸 훈수와 따로 동작
+  await enter();
+  mpToggleKibitz(CATS[11]);
+  key('Digit5', '5');
+  mpToggleKibitz(CATS[11]); // 칸 훈수만 취소
+  check('칸 훈수를 취소해도 고정 훈수는 남음', marks() === '....1' && mpKibitz.length === 0, marks());
+  // 8) 단축키 도움말에 1~5 고정 훈수
+  key('Slash', '?');
+  const help = [...document.querySelectorAll('#keys-help .krow')].map((r) => r.textContent);
+  check('도움말: 1~5 고정 훈수(상대 차례) 안내', help.some((t) => t.startsWith('1 ~ 5') && t.includes('고정 훈수')), help.join(' | '));
+  key('Escape', 'Escape');
+  // 9) 훈수 끈 방: 보내지도 받지도 않음
+  await enter({ kibitz_allowed: false });
+  const n1 = holdSent().length;
+  key('Digit1', '1');
+  onKibitzHold(fromX(H('H....')));
+  check('훈수 끈 방은 보내지도 받지도 않음', holdSent().length === n1 && marks() === '.....', marks());
+
+  // 정리
+  rpc = saved.rpc; mpc.from = saved.from; mpChannel = saved.channel;
+  mpKibitzHold = []; mpKibitz = [];
+  mpRoom = null; mpPlayers = []; mySeat = null; mpUserId = null;
+  showScreen('mp-lobby');
+  return list;
+};

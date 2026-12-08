@@ -4,14 +4,18 @@ import { useBoard } from '../store/useBoard';
 import { Die } from './Die';
 
 export function DiceTray({ advice }: { advice: Advice | null }) {
-  const { dice, held, rollsUsed, highlightSuggestion, canRoll, canReroll, gameOver, readOnly, roll, toggleHold, undo, canUndo } =
-    useBoard();
+  const {
+    dice, held, rollsUsed, highlightSuggestion, canRoll, canReroll, gameOver, readOnly, roll, toggleHold, undo, canUndo,
+    kibitzHold, kibitzHoldMode, onKibitzHold,
+  } = useBoard();
+  const anyKibitz = kibitzHold.some((names) => names.length > 0);
 
   const active = rollsUsed > 0;
   const suggestReroll = !!advice && highlightSuggestion && !advice.recommendScoreNow;
 
   let hint = '';
   if (gameOver) hint = '게임 종료!';
+  else if (kibitzHoldMode) hint = '남길 주사위를 눌러 훈수 (다시 누르면 취소)';
   else if (readOnly) hint = '상대 차례 — 관전 중입니다';
   else if (rollsUsed === 0) hint = '주사위를 굴려서 시작하세요';
   else if (rollsUsed === ROLLS_PER_TURN) hint = '점수표에서 기록할 칸을 선택하세요';
@@ -21,7 +25,7 @@ export function DiceTray({ advice }: { advice: Advice | null }) {
 
   return (
     <div className="tray">
-      <div className="dice-row">
+      <div className={`dice-row${anyKibitz ? ' has-kibitz' : ''}`}>
         {dice.map((v, i) => (
           <Die
             key={i}
@@ -29,9 +33,11 @@ export function DiceTray({ advice }: { advice: Advice | null }) {
             active={active}
             held={held[i]}
             suggested={suggestReroll && advice!.holdMask[i]}
-            clickable={canReroll}
+            // 내 차례면 보관, 상대 차례(훈수 허용 방)면 고정 훈수(#97). 둘이 동시에 켜질 일은 없음
+            clickable={canReroll || kibitzHoldMode}
             animKey={held[i] ? `h${i}` : `${rollsUsed}-${i}-${v}`}
-            onClick={() => toggleHold(i)}
+            onClick={() => (kibitzHoldMode && onKibitzHold ? onKibitzHold(i) : toggleHold(i))}
+            kibitzNames={kibitzHold[i]}
           />
         ))}
       </div>

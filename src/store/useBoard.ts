@@ -9,7 +9,7 @@ import { isFiveOfAKind } from '../core/scoring';
 import { useAppStore } from './appStore';
 import type { TableStatus } from './gameStore';
 import { useGameStore } from './gameStore';
-import { kibitzByCategory, useMultiplayerStore } from './multiplayerStore';
+import { kibitzByCategory, kibitzHoldByDie, useMultiplayerStore } from './multiplayerStore';
 
 const PLACEHOLDER_DICE = [1, 2, 3, 4, 5];
 const PLACEHOLDER_HELD = [false, false, false, false, false];
@@ -50,7 +50,15 @@ export interface BoardView {
   kibitzMode: boolean;
   /** 훈수 보내기/취소. 솔로는 null. */
   onKibitz: ((cat: CategoryId) => void) | null;
+  /** 주사위별 고정 훈수한 사람 이름(#97, 0~4 번). 솔로는 모두 빈 배열. 표시만 함. */
+  kibitzHold: string[][];
+  /** 지금 주사위를 눌러 고정 훈수할 수 있는지(훈수 허용 방, 상대 차례, 굴린 뒤 다시 굴릴 수 있을 때). */
+  kibitzHoldMode: boolean;
+  /** 고정 훈수 넣기/빼기. 솔로는 null. */
+  onKibitzHold: ((i: number) => void) | null;
 }
+
+const NO_KIBITZ_HOLD: string[][] = [[], [], [], [], []];
 
 export function useBoard(): BoardView {
   const screen = useAppStore((s) => s.screen);
@@ -84,6 +92,8 @@ export function useBoard(): BoardView {
   const mpAssign = useMultiplayerStore((s) => s.assignCategory);
   const mpKibitz = useMultiplayerStore((s) => s.kibitz);
   const mpToggleKibitz = useMultiplayerStore((s) => s.toggleKibitz);
+  const mpKibitzHold = useMultiplayerStore((s) => s.kibitzHold);
+  const mpToggleKibitzHold = useMultiplayerStore((s) => s.toggleKibitzHold);
 
   if (screen === 'mpgame' && mpRoom) {
     const me = mpPlayers.find((p) => p.userId === mpMyUserId);
@@ -137,6 +147,16 @@ export function useBoard(): BoardView {
       // 훈수 허용 방에서 다른 사람 차례(관전 아님, 방 멤버)일 때만.
       kibitzMode: mpRoom.kibitzAllowed && mpRoom.status === 'playing' && mySeat !== null && !isMyTurn,
       onKibitz: mpToggleKibitz,
+      kibitzHold: kibitzHoldByDie(mpKibitzHold),
+      kibitzHoldMode:
+        mpRoom.kibitzAllowed &&
+        mpRoom.status === 'playing' &&
+        mySeat !== null &&
+        !isMyTurn &&
+        mpRoom.dice.length === 5 &&
+        mpRoom.rollsUsed >= 1 &&
+        mpRoom.rollsUsed < ROLLS_PER_TURN,
+      onKibitzHold: mpToggleKibitzHold,
     };
   }
 
@@ -173,5 +193,8 @@ export function useBoard(): BoardView {
     kibitz: {},
     kibitzMode: false,
     onKibitz: null,
+    kibitzHold: NO_KIBITZ_HOLD,
+    kibitzHoldMode: false,
+    onKibitzHold: null,
   };
 }

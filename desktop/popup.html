@@ -98,6 +98,9 @@
       }
       .die.empty { color: transparent; background: var(--panel); }
       .die.held { border-color: var(--hold); background: var(--panel3); }
+      /* 고정 훈수(#97): 점선 테두리 + 오른쪽 위 사람 수(칸 훈수와 같은 무채색). 실제 고정(실선, 바탕)과 함께 보일 수 있음 */
+      .die.kib { border-style: dashed; border-color: var(--emph); }
+      .kib-n { position: absolute; top: -5px; right: -4px; min-width: 11px; height: 11px; padding: 0 2px; border: 1px solid var(--hold); border-radius: 6px; background: var(--bg); color: var(--txt); font-size: 8px; line-height: 9px; font-weight: 700; text-align: center; }
 
       .roll {
         border: 1px solid var(--line); border-radius: 5px; padding: 7px; font-size: 12px; font-weight: 600;
@@ -1311,6 +1314,34 @@
         mpChannel.send({ type: 'broadcast', event: 'kibitz',
           payload: { userId: mpUserId, displayName: me.displayName, seat: mpRoom.currentSeat, round: mpRoom.round, category, ts: Date.now() } });
       }
+      // 고정 훈수(#97, 웹 multiplayerStore 의 kibitzHold 와 같은 이벤트 kibitz_hold, payload, 규칙). 표시만 하고 실제 보관과 무관.
+      let mpKibitzHold = []; // [{ userId, displayName, held[5] }] — 이번 굴림 고정 훈수, 한 사람당 1개
+      // 고정 훈수를 보내고 받을 수 있는 굴림: 상대 차례, 한 번 이상 굴렸고 다시 굴릴 수 있을 때
+      function mpKibitzHoldOpen() {
+        const r = mpRoom;
+        return !!r && r.kibitzAllowed && r.status === 'playing' && r.currentSeat !== null && r.dice && r.dice.length === 5 && (r.rollsUsed || 0) >= 1 && (r.rollsUsed || 0) <= 2;
+      }
+      function onKibitzHold(k) {
+        if (!mpKibitzHoldOpen() || !k || typeof k !== 'object') return;
+        if (k.seat !== mpRoom.currentSeat || k.round !== mpRoom.round || k.roll !== (mpRoom.rollsUsed || 0)) return; // 지난 굴림, 차례 메시지
+        const sender = mpMember(k.userId);
+        if (!sender || sender.seat === mpRoom.currentSeat) return; // 차례인 사람은 훈수 못 함
+        if (!Array.isArray(k.held) || k.held.length !== 5 || !k.held.every((h) => typeof h === 'boolean')) return;
+        mpKibitzHold = mpKibitzHold.filter((m) => m.userId !== sender.userId);
+        if (k.held.some(Boolean)) mpKibitzHold.push({ userId: sender.userId, displayName: sender.displayName, held: k.held.slice() });
+        if (currentScreenName() === 'mp-game') renderMpGame();
+      }
+      // 상대 차례에 내 고정 훈수에서 i 번 주사위를 넣거나 빼서 통째로 보냄(모두 빼면 취소). 내 메시지도 self:true 로 되돌아와 표시됨.
+      function mpToggleKibitzHold(i) {
+        if (!mpChannel || !mpKibitzHoldOpen() || !mpOtherTurn()) return;
+        const me = mpMember(mpUserId);
+        if (!me) return;
+        const mine = mpKibitzHold.find((m) => m.userId === mpUserId);
+        const held = mine ? mine.held.slice() : [false, false, false, false, false];
+        held[i] = !held[i];
+        mpChannel.send({ type: 'broadcast', event: 'kibitz_hold',
+          payload: { userId: mpUserId, displayName: me.displayName, seat: mpRoom.currentSeat, round: mpRoom.round, roll: mpRoom.rollsUsed || 0, held, ts: Date.now() } });
+      }
       function onNudge(n) {
         if (!mpRoom || !mpRoom.nudgeAllowed || mpRoom.status !== 'playing' || !n || typeof n !== 'object') return;
         const sender = mpMember(n.userId);
@@ -1340,7 +1371,7 @@
         return true;
       }
       function mpResetSocial() {
-        mpKibitz = []; mpNudgeReadyAt = 0; mpNudgeLastFrom.clear();
+        mpKibitz = []; mpKibitzHold = []; mpNudgeReadyAt = 0; mpNudgeLastFrom.clear();
         clearTimeout(mpNudgePopTimer);
         document.getElementById('nudge-pop').classList.add('hidden');
       }
@@ -1421,6 +1452,7 @@
           .channel('room:' + roomId, { config: { broadcast: { self: true } } })
           .on('broadcast', { event: 'chat' }, (msg) => onChatMessage(msg && msg.payload))
           .on('broadcast', { event: 'kibitz' }, (msg) => onKibitz(msg && msg.payload)) // 훈수(#84)
+          .on('broadcast', { event: 'kibitz_hold' }, (msg) => onKibitzHold(msg && msg.payload)) // 고정 훈수(#97)
           .on('broadcast', { event: 'nudge' }, (msg) => onNudge(msg && msg.payload)) // 재촉(#85)
           .on('postgres_changes', { event: '*', schema: 'public', table: 'rooms', filter: 'id=eq.' + roomId }, () => refetchRoom())
           .on('postgres_changes', { event: '*', schema: 'public', table: 'room_players', filter: 'room_id=eq.' + roomId }, () => refetchRoom())
@@ -1442,6 +1474,8 @@
           mpRoom = mpHeldSync.reconcile(mapRoom(roomRes.data)); // 같은 굴림이면 내가 고른 보관 우선
           // 훈수(#84)는 그 차례에만 유효 → 차례가 바뀌거나 게임이 끝나면 비움
           if (mpKibitz.length && (prevRoom.currentSeat !== mpRoom.currentSeat || prevRoom.round !== mpRoom.round || mpRoom.status !== 'playing')) mpKibitz = [];
+          // 고정 훈수(#97)는 그 굴림에만 유효 → 다시 굴리거나 차례가 바뀌거나 게임이 끝나면 비움
+          if (mpKibitzHold.length && (prevRoom.currentSeat !== mpRoom.currentSeat || prevRoom.round !== mpRoom.round || prevRoom.rollsUsed !== mpRoom.rollsUsed || mpRoom.status !== 'playing')) mpKibitzHold = [];
           if (playersRes.data) mpPlayers = playersRes.data.map(mapPlayer);
           recomputeMySeat();
           routeMpScreen();
@@ -1548,9 +1582,13 @@
         for (let i = 0; i < 5; i++) {
           const b = document.createElement('button');
           b.tabIndex = -1;
-          b.className = 'die' + (held[i] ? ' held' : '') + (dice ? '' : ' empty');
-          b.innerHTML = `<span class="k">${i + 1}</span>` + (dice ? `<span class="face">${dice[i]}</span>` : '');
+          // 고정 훈수(#97): 이 주사위를 남기라고 한 사람들(점선 + 사람 수, 전체 이름은 title). 표시만 함
+          const holdNames = mpKibitzHold.filter((m) => m.held[i]).map((m) => m.displayName);
+          b.className = 'die' + (held[i] ? ' held' : '') + (dice ? '' : ' empty') + (holdNames.length ? ' kib' : '');
+          const kibN = holdNames.length ? `<span class="kib-n" title="${escapeHtml(holdNames.join(', ') + ' 고정 훈수')}">${holdNames.length}</span>` : '';
+          b.innerHTML = `<span class="k">${i + 1}</span>` + (dice ? `<span class="face">${dice[i]}</span>` : '') + kibN;
           if (myTurn && dice && rollsUsed < 3) b.onclick = () => mpToggleHold(i);
+          else if (mpKibitzHoldOpen() && mpOtherTurn()) { b.onclick = () => mpToggleKibitzHold(i); b.title = '눌러서 고정 훈수 (다시 누르면 취소)'; }
           dEl.appendChild(b);
         }
 
@@ -2074,9 +2112,11 @@
           if (!room) return;
           const myTurn = mySeat !== null && mySeat === room.currentSeat;
           if (!myTurn) {
-            // 상대 차례: 칸 키(Q~]) = 훈수(#84), N = 재촉(#85). 각 방 옵션이 꺼져 있으면 아무것도 안 함.
+            // 상대 차례: 칸 키(Q~]) = 훈수(#84), 1~5 = 고정 훈수(#97), N = 재촉(#85). 각 방 옵션이 꺼져 있으면 아무것도 안 함.
             const ki = CAT_KEYS.indexOf(e.key.toLowerCase());
             if (ki >= 0) { e.preventDefault(); mpToggleKibitz(CATS[ki]); return; }
+            const hi = HOLD_KEYS.indexOf(e.key);
+            if (hi >= 0) { e.preventDefault(); mpToggleKibitzHold(hi); return; }
             if (e.code === 'KeyN' && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); mpSendNudge(); }
             return;
           }
@@ -2105,7 +2145,7 @@
         }
         if (screen === 'mp-game') {
           return [
-            ['Space', '굴리기 (내 차례)'], ['1 ~ 5', '주사위 보관 / 해제 (내 차례)'],
+            ['Space', '굴리기 (내 차례)'], ['1 ~ 5', '주사위 보관 / 해제 (내 차례), 고정 훈수 (상대 차례)'],
             ['Q ~ ]', '칸 기록 (내 차례), 훈수 (상대 차례)'], ['N', '재촉 (상대 차례)'],
             // 방향키는 ▲ / ▼ 로 표기(가는 ↑↓ 는 작은 글씨에서 색 번짐이 보임), 백틱은 한 글자라 잘 안 보여 이름을 붙임.
             ['` 백틱', '사이드바 플레이어 탭 열기 / 닫기'], ['▲ / ▼', '플레이어 탭에서 플레이어 고르기'],
