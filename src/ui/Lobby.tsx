@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { RULE_PRESETS } from '../core/rules';
+import { NUDGE_DEFAULT_TEXT, NUDGE_TEXT_MAX, loadNudgeText, saveNudgeText } from '../lib/nudge';
 import { useAppStore } from '../store/appStore';
 import { mpScreenFor, useMultiplayerStore } from '../store/multiplayerStore';
 import { Header } from './Header';
@@ -10,6 +11,8 @@ export function Lobby() {
   const room = useMultiplayerStore((s) => s.room);
   const players = useMultiplayerStore((s) => s.players);
   const myUserId = useMultiplayerStore((s) => s.myUserId);
+  // 내 재촉 문구(#96): 기기에 저장, 비우면 '빨리!'
+  const [nudgeText, setNudgeText] = useState(loadNudgeText);
   const startGame = useMultiplayerStore((s) => s.startGame);
   const leave = useMultiplayerStore((s) => s.leave);
   const error = useMultiplayerStore((s) => s.error);
@@ -59,6 +62,22 @@ export function Lobby() {
         <p className="lobby-hint">
           훈수 {room.kibitzAllowed ? '허용' : '비허용'}, 재촉 {room.nudgeAllowed ? '허용' : '비허용'}
         </p>
+        {room.nudgeAllowed && (
+          <label className="lobby-nudge">
+            <span className="ln-label">내 재촉 문구</span>
+            <input
+              className="ln-input"
+              value={nudgeText}
+              maxLength={NUDGE_TEXT_MAX}
+              placeholder={NUDGE_DEFAULT_TEXT}
+              aria-label={`내 재촉 문구 (${NUDGE_TEXT_MAX}자까지, 비우면 ${NUDGE_DEFAULT_TEXT})`}
+              onChange={(e) => {
+                setNudgeText(e.target.value);
+                saveNudgeText(e.target.value);
+              }}
+            />
+          </label>
+        )}
 
         <div className="lobby-players">
           {slots.map((p, i) => (

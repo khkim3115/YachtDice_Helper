@@ -2401,12 +2401,18 @@ button:disabled {
   z-index: 70;
   transform: translateX(-50%);
   padding: 12px 22px;
-  border-radius: 999px;
+  border-radius: 22px;
   background: var(--surface);
   border: 2px solid var(--gold);
   color: var(--text);
   font-size: 18px;
   font-weight: 800;
+  /* 재촉 문구(#96)가 길어도 화면 안에서 줄바꿈: 한글은 띄어쓰기 단위, 띄어쓰기 없는 긴 이름은 어디서든 */
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  text-align: center;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   box-shadow: var(--shadow);
   animation: nudge-pop 1.8s ease-out forwards;
   pointer-events: none;
@@ -2613,4 +2619,31 @@ a,
 }
 .dice-row.has-kibitz {
   padding-bottom: 8px;
+}
+
+/* ── 재촉 문구(#96): 대기실 '내 재촉 문구' 입력 ── */
+.lobby-nudge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ln-label {
+  font-size: 13px;
+  color: var(--muted);
+}
+.ln-input {
+  width: min(240px, 100%);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  color: var(--text);
+  font-size: 15px;
+  font-family: inherit;
+  outline: none;
+}
+.ln-input:focus {
+  border-color: var(--accent);
 }

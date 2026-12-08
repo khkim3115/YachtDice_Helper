@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // 가짜 Supabase(네트워크 대신): RPC 는 큐에 쌓였다가 테스트가 commit 할 때 서버 상태에 반영되고,
 // 커밋마다 rooms 의 Realtime 이벤트가 이벤트 큐에 쌓였다가 deliver 할 때 구독 콜백으로 전달됨.
@@ -381,7 +381,7 @@ describe('재촉 (웹 스토어, #85)', () => {
     await opTurn();
     const now = vi.spyOn(Date, 'now').mockReturnValue(100_000);
     expect(store().sendNudge()).toBe(true);
-    expect(nudgeSent()).toEqual([{ userId: 'u-me', displayName: '나', toSeat: 1, ts: 100_000 }]);
+    expect(nudgeSent()).toEqual([{ userId: 'u-me', displayName: '나', toSeat: 1, text: '빨리!', ts: 100_000 }]); // 문구를 안 정하면 기본(#96)
     now.mockReturnValue(100_000 + NUDGE_COOLDOWN_MS - 1);
     expect(store().sendNudge()).toBe(false);
     now.mockReturnValue(100_000 + NUDGE_COOLDOWN_MS);
@@ -515,5 +515,46 @@ describe('고정 훈수 (웹 스토어, #97)', () => {
     expect(kibitzByCategory(store().kibitz)).toEqual({ yacht: ['나'] });
     store().toggleKibitz('yacht'); // 칸 훈수만 취소
     expect(kibitzHoldByDie(store().kibitzHold)).toEqual([[], [], [], ['나'], []]);
+  });
+});
+
+describe('재촉 문구 (웹 스토어, #96)', () => {
+  const mem = new Map<string, string>();
+  beforeEach(async () => {
+    mem.clear();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => void mem.set(k, String(v)),
+      removeItem: (k: string) => void mem.delete(k),
+    });
+    fake.state.players.push({ id: 'p2', room_id: 'r1', user_id: 'u-x', seat: 2, display_name: '광휘', is_host: false, connected: true, last_seen_at: '2026-12-07T00:00:00Z', scorecard: { scores: {} } });
+    Object.assign(fake.state.room, { current_seat: 1 });
+    await store().refetch('r1');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  const nudgeSent = () => fake.state.sent.filter((m) => m.event === 'nudge').map((m) => m.payload as Record<string, unknown>);
+  // 쿨다운(같은 사람 5초)에 걸리지 않게 받을 때마다 시각을 옮김
+  let t = 1_000_000;
+  const receive = (payload: Record<string, unknown>) => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue((t += NUDGE_COOLDOWN_MS + 1));
+    fake.broadcast('nudge', { userId: 'u-x', displayName: '광휘', toSeat: 1, ts: 1, ...payload });
+    now.mockRestore();
+    return store().lastNudge;
+  };
+
+  it('기기에 저장한 내 문구(정리해서)로 재촉함', () => {
+    mem.set('yd_nudge_text', '  얼른\n굴려  ');
+    expect(store().sendNudge()).toBe(true);
+    expect(nudgeSent().at(-1)!.text).toBe('얼른 굴려');
+  });
+
+  it('받은 재촉은 보낸 사람 문구로 표시, 길면 잘리고 비었으면 기본 문구', () => {
+    expect(receive({ text: '빨리 해!!' })?.text).toBe('빨리 해!!');
+    expect(receive({ text: '가'.repeat(30) })?.text).toBe('가'.repeat(20));
+    expect(receive({ text: '   ' })?.text).toBe('빨리!');
+  });
+
+  it('문구가 없는 구버전 재촉은 기본 문구로 표시', () => {
+    expect(receive({})?.text).toBe('빨리!');
   });
 });

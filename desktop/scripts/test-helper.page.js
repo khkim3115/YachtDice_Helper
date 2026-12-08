@@ -1577,3 +1577,97 @@ window.__ydTest.kibitzhold = async () => {
   showScreen('mp-lobby');
   return list;
 };
+
+// ── 단계 nudgetext: 재촉 문구(#96) — 웹 src/lib/nudge.ts 와 같은 정리 규칙, payload text (270×380) ──
+window.__ydTest.nudgetext = async () => {
+  const { $, collector, fits, sizeOf, key } = window.__ydT;
+  const { list, check } = collector();
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  check('sanitizeNudgeText 정의됨', typeof sanitizeNudgeText === 'function');
+  if (typeof sanitizeNudgeText !== 'function') return list;
+  const saved = { rpc, from: mpc.from, channel: mpChannel, text: localStorage.getItem('yd_nudge_text') };
+
+  // 1) 정리 규칙(웹 nudge.test.ts 와 같은 경우)
+  check('비었거나 공백, 문자열 아님 → 빨리!', ['', '   ', '\n\t', undefined, null, 3].every((v) => sanitizeNudgeText(v) === '빨리!'));
+  check('공백 정리', sanitizeNudgeText('  빨리\n 좀\t\t해  ') === '빨리 좀 해', sanitizeNudgeText('  빨리\n 좀\t\t해  '));
+  check('20자까지(이모지도 한 글자)', sanitizeNudgeText('가'.repeat(25)) === '가'.repeat(20) && sanitizeNudgeText('😀'.repeat(25)) === '😀'.repeat(20));
+
+  // 방 상태(네트워크 없음)
+  rpc = async () => null;
+  const sent = [];
+  mpChannel = { send: (m) => { sent.push(clone(m)); if (m.event === 'nudge') onNudge(clone(m.payload)); return Promise.resolve('ok'); } };
+  let srvRoom = null;
+  const srvPlayers = [
+    { id: 'p0', room_id: 'n1', user_id: 'u-me', seat: 0, display_name: '나', is_host: true, connected: true, scorecard: { scores: {} } },
+    { id: 'p1', room_id: 'n1', user_id: 'u-op', seat: 1, display_name: '상대', is_host: false, connected: true, scorecard: { scores: {} } },
+    { id: 'p2', room_id: 'n1', user_id: 'u-x', seat: 2, display_name: '광휘', is_host: false, connected: true, scorecard: { scores: {} } },
+  ];
+  mpc.from = (table) => {
+    const q = {};
+    q.select = () => q; q.eq = () => q;
+    q.maybeSingle = q.order = () => Promise.resolve({ data: table === 'rooms' ? clone(srvRoom) : clone(srvPlayers), error: null });
+    return q;
+  };
+  async function enter(opts) {
+    srvRoom = Object.assign({
+      id: 'n1', code: 'NUD096', status: 'lobby', helper_allowed: false, rule_preset_id: 'default', max_players: 4, host_id: 'u-me',
+      current_seat: null, round: 0, dice: [], held: [], rolls_used: 0,
+      winner_seat: null, is_tie: false, kibitz_allowed: true, nudge_allowed: true, turn_started_at: null,
+    }, opts || {});
+    mpUserId = 'u-me';
+    showScreen('mp-lobby');
+    mpRoom = { id: 'n1', status: 'lobby', code: '', dice: [], held: [], rollsUsed: 0 };
+    await refetchRoom();
+    await tick();
+  }
+
+  // 2) 대기실 입력칸: 저장값 표시, 입력하면 기기에 저장, 재촉 끈 방이면 숨김, 스크롤 없음
+  localStorage.setItem('yd_nudge_text', '얼른~');
+  await enter();
+  const inp = $('#mp-nudge-text');
+  const shown = !!inp && inp.offsetParent !== null;
+  check('대기실에 내 재촉 문구 입력칸(저장값, 20자, 기본 문구 안내)', shown && inp.value === '얼른~' && inp.maxLength === 20 && inp.placeholder.includes('빨리!'), inp && [inp.value, inp.maxLength, inp.placeholder].join(' / '));
+  // 한 줄 입력칸이라 줄바꿈은 브라우저가 지움 → 연속 공백으로 정리 확인(줄바꿈 정리는 위 규칙 검사)
+  if (inp) { inp.value = '  얼른   굴려  '; inp.dispatchEvent(new Event('input', { bubbles: true })); }
+  check('입력하면 기기에 저장', localStorage.getItem('yd_nudge_text') === '  얼른   굴려  ', localStorage.getItem('yd_nudge_text'));
+  check('입력칸 보이는 대기실 스크롤 없음', fits(), sizeOf());
+  if (inp) { inp.focus(); key('Slash', '?'); }
+  check('입력 중 ? 는 도움말 안 엶', !$('#keys-help') || $('#keys-help').classList.contains('hidden'));
+  if (inp) inp.blur();
+  await enter({ nudge_allowed: false });
+  check('재촉 끈 방은 입력칸 숨김', !$('#mp-nudge-text') || $('#mp-nudge-text').offsetParent === null);
+
+  // 3) 보내기: 저장한 문구를 정리해서 payload text 로, 내 화면에도 그 문구
+  await enter({ status: 'playing', current_seat: 1, round: 2, dice: [1, 2, 3, 4, 5], held: [false, false, false, false, false], rolls_used: 1 });
+  mpNudgeReadyAt = 0; mpNudgeLastFrom.clear();
+  mpSendNudge();
+  const p = (sent.filter((m) => m.event === 'nudge').at(-1) || {}).payload || {};
+  check('재촉 payload 에 정리한 문구(웹과 같은 모양)', JSON.stringify(Object.keys(p).sort()) === JSON.stringify(['displayName', 'text', 'toSeat', 'ts', 'userId']) && p.text === '얼른 굴려', JSON.stringify(p));
+  const pop = $('#nudge-pop');
+  check('내 화면에도 내 문구', pop.textContent.includes('나: 얼른 굴려'), pop.textContent);
+  // 4) 받기: 보낸 사람 문구, 길면 잘림, 비거나 없으면(구버전) 빨리!
+  const recv = (userId, name, extra) => { mpNudgeLastFrom.clear(); onNudge(Object.assign({ userId, displayName: name, toSeat: 1, ts: Date.now() }, extra)); return pop.textContent; };
+  check('받은 재촉은 보낸 사람 문구', recv('u-x', '광휘', { text: '빨리 해!!' }).includes('광휘: 빨리 해!!'), pop.textContent);
+  check('긴 문구는 20자로', recv('u-x', '광휘', { text: '가'.repeat(30) }).includes('광휘: ' + '가'.repeat(20)) && !pop.textContent.includes('가'.repeat(21)), pop.textContent);
+  // 긴 이름 + 20자 문구도 창 밖으로 안 넘침(앞 단계가 사이드바를 열면 창이 410 으로 남아서 chatside 앞에 둠)
+  check('(전제) 창 270', innerWidth <= 280, innerWidth);
+  srvPlayers[2].display_name = 'W'.repeat(24);
+  mpPlayers = srvPlayers.map((p) => mapPlayer(clone(p)));
+  recv('u-x', 'W', { text: '가'.repeat(20) });
+  const pb = pop.getBoundingClientRect();
+  check('(전제) 긴 이름 + 20자 문구 팝업이 보임', pb.width > 0 && pop.textContent.includes('가'.repeat(20)) && pop.textContent.includes('W'.repeat(24)), `${Math.round(pb.width)} / ${pop.textContent}`);
+  check('긴 이름 + 20자 문구 팝업이 창 안', pb.width > 0 && pb.left >= 0 && pb.right <= innerWidth + 0.5 && document.scrollingElement.scrollWidth <= document.scrollingElement.clientWidth, `${Math.round(pb.left)}~${Math.round(pb.right)} / ${innerWidth}`);
+  srvPlayers[2].display_name = '광휘';
+  mpPlayers = srvPlayers.map((p) => mapPlayer(clone(p)));
+  check('빈 문구는 빨리!', recv('u-x', '광휘', { text: '   ' }).includes('광휘: 빨리!'), pop.textContent);
+  check('문구 없는 구버전 재촉은 빨리!', recv('u-x', '광휘', {}).includes('광휘: 빨리!'), pop.textContent);
+
+  // 정리
+  rpc = saved.rpc; mpc.from = saved.from; mpChannel = saved.channel;
+  if (saved.text === null) localStorage.removeItem('yd_nudge_text'); else localStorage.setItem('yd_nudge_text', saved.text);
+  mpResetSocial();
+  mpRoom = null; mpPlayers = []; mySeat = null; mpUserId = null;
+  showScreen('mp-lobby');
+  return list;
+};
