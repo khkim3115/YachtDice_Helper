@@ -1067,3 +1067,173 @@ window.__ydTest.chatside = async () => {
   showScreen('mp-lobby');
   return list;
 };
+
+// ── 단계 mpreentry: 좌석을 둔 채 솔로(#73), 결과 화면 재진입 중복 등록(#74), 끝난 방 재참가 평균 중복(#75) (270×380) ──
+// 서버 응답은 바로 돌려주는 가짜 서버, Realtime 이벤트는 refetchRoom 직접 호출로 흉내 냄(네트워크 없음).
+window.__ydTest.mpreentry = async () => {
+  const { $, collector, key, soloState } = window.__ydT;
+  const { list, check } = collector();
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const hidden = (sel) => $(sel).classList.contains('hidden');
+  const saved = { rpc, from: mpc.from, channel: mpc.channel, removeChannel: mpc.removeChannel, fetch: window.fetch, ensureAnon };
+  const savedInclude = avgLoadInclude();
+  const FULL = { ones: 3, twos: 6, threes: 9, fours: 12, fives: 15, sixes: 18, choice: 20, fourKind: 0, fullHouse: 0, smallStraight: 15, largeStraight: 0, yacht: 0 };
+  const rooms = {}; // 방 id → { room, players } (서버 행)
+  let srv = null; // 지금 조회 대상 방
+  const calls = []; // 보낸 rpc 이름
+  let submits = 0;
+  rpc = async (name, p) => {
+    calls.push(name);
+    if (name === 'join_room') return { room_id: srv.room.id, code: srv.room.code };
+    if (name === 'leave_room' && srv && srv.players) srv.players[0].connected = false; // 끝난 방은 멤버 행 유지
+    return null;
+  };
+  ensureAnon = async () => 'u-me';
+  mpc.channel = () => { const ch = { on: () => ch, subscribe: () => ch, send: () => Promise.resolve('ok') }; return ch; };
+  mpc.removeChannel = () => {};
+  mpc.from = (table) => {
+    const q = {};
+    q.select = () => q; q.eq = () => q;
+    q.maybeSingle = q.order = () => Promise.resolve({ data: table === 'rooms' ? clone(srv.room) : clone(srv.players), error: null });
+    return q;
+  };
+  window.fetch = (url, opts) => {
+    if (String(url).includes('submit_score')) { submits++; return Promise.resolve(new Response('{}', { status: 200 })); }
+    return saved.fetch(url, opts);
+  };
+  function makeRoom(id, n) {
+    rooms[id] = {
+      room: {
+        id, code: 'RE' + n + 'AAA', status: 'playing', helper_allowed: false, rule_preset_id: 'default', max_players: 4,
+        host_id: 'u-op', current_seat: 1, round: 11, dice: [2, 3, 3, 5, 6], held: [false, false, false, false, false], rolls_used: 1,
+        winner_seat: null, is_tie: false, kibitz_allowed: true, nudge_allowed: true,
+        turn_started_at: '2026-12-08T00:0' + n + ':00Z', created_at: '2026-12-08T00:00:00Z', updated_at: '2026-12-08T00:00:00Z',
+      },
+      players: [
+        { id: id + 'p0', room_id: id, user_id: 'u-me', seat: 0, display_name: '나', is_host: false, connected: true, scorecard: { scores: {} } },
+        { id: id + 'p1', room_id: id, user_id: 'u-op', seat: 1, display_name: '상대', is_host: true, connected: true, scorecard: { scores: {} } },
+      ],
+    };
+    return rooms[id];
+  }
+  // 로비에서 방에 들어감(mpJoin 의 join_room 뒤 경로).
+  async function join(id) { srv = rooms[id]; mpUserId = 'u-me'; showScreen('mp-lobby'); await enterRoom(id); await tick(); }
+  function serverFinish() {
+    srv.players[0].scorecard = { scores: clone(FULL) };
+    srv.players[1].scorecard = { scores: { ones: 1 } };
+    Object.assign(srv.room, { status: 'finished', round: 12, current_seat: null, winner_seat: 0, dice: [], held: [], rolls_used: 0 });
+  }
+  const mpAvg = () => avgStats['multi:default'].count;
+  const fresh = () => { handleRoomGone(); setLobbyMsg(''); };
+
+  fresh();
+  avgSaveInclude(true);
+  reset();
+  // ── #73: 좌석을 둔 채 솔로 중엔 방 이벤트가 와도 화면이 바뀌지 않음 ──
+  makeRoom('A', 1);
+  await join('A');
+  check('(전제) 방 A 게임 화면', currentScreenName() === 'mp-game', currentScreenName());
+  enterSolo();
+  soloState({ dice: [1, 2, 3, 4, 5], rolls: 2, rolled: true });
+  Object.assign(srv.room, { current_seat: 0, rolls_used: 0, dice: [], held: [] }); // 상대가 기록 → 내 차례
+  await refetchRoom();
+  check('솔로 중 내 차례가 와도 솔로 화면 유지', currentScreenName() === 'solo', currentScreenName());
+  key('Space', ' ');
+  key('KeyQ', 'q');
+  await tick(); await tick(); // mpRoll 은 보관 동기화(settle)를 기다린 뒤 보냄
+  check('솔로 키는 솔로에만(roll_dice, assign_category 안 나감)', !calls.includes('roll_dice') && !calls.includes('assign_category'), calls.join());
+  check('솔로 키가 솔로 보드에 적용(굴린 뒤 1 칸 기록)', state.filled.ones !== undefined && state.turn === 1, state.turn + ' / ' + JSON.stringify(state.filled));
+  srv.players.push({ id: 'Ap2', room_id: 'A', user_id: 'u-x', seat: 2, display_name: '광휘', is_host: false, connected: true, scorecard: { scores: {} } });
+  await refetchRoom();
+  check('솔로 중 플레이어 입장에도 솔로 화면 유지', currentScreenName() === 'solo', currentScreenName());
+
+  // ── #73: 솔로 결과창 유지 + 솔로 중 멀티가 끝나도 그대로, 멀티로 가면 결과 화면 ──
+  soloState({ turn: 12, rolled: false, filled: { ones: 3, twos: 6, threes: 9, fours: 12, fives: 15, sixes: 18, choice: 20, fourkind: 0, fullhouse: 0, small: 15, large: 0, yacht: 0 } });
+  gameOver();
+  check('(전제) 솔로 결과창 표시', !hidden('#over'));
+  const avg0 = mpAvg();
+  serverFinish();
+  await refetchRoom();
+  check('솔로 중 멀티 종료: 솔로 화면, 결과창 유지', currentScreenName() === 'solo' && !hidden('#over'), currentScreenName());
+  check('솔로 중 멀티 종료: 평균 1회 기록', mpAvg() === avg0 + 1, mpAvg() - avg0);
+  await enterMp();
+  check('멀티로 가면 결과 화면', currentScreenName() === 'mp-over', currentScreenName());
+  check('결과 화면 등록 버튼 사용 가능', !$('#mp-lb-submit').disabled && $('#mp-lb-msg').textContent === '', $('#mp-lb-msg').textContent);
+
+  // ── #74: 등록 뒤 솔로에 다녀오고 이벤트가 와도 등록 완료 유지 ──
+  $('#mp-lb-name').value = 'tester';
+  await mpSubmitScore();
+  check('(전제) 등록 1회, 등록 완료', submits === 1 && $('#mp-lb-msg').textContent.includes('등록 완료'), submits);
+  enterSolo();
+  check('멀티에 다녀와도 솔로 결과창 복원', currentScreenName() === 'solo' && !hidden('#over'));
+  srv.players[1].connected = false; // 상대가 나감
+  await refetchRoom();
+  check('솔로 중 상대 퇴장에도 솔로 화면 유지', currentScreenName() === 'solo', currentScreenName());
+  await enterMp();
+  check('다시 결과 화면: 등록 완료 유지, 버튼 잠김', currentScreenName() === 'mp-over' && $('#mp-lb-submit').disabled && $('#mp-lb-msg').textContent.includes('등록 완료'), $('#mp-lb-msg').textContent);
+  await mpSubmitScore();
+  check('같은 게임 다시 등록 안 됨(submit_score 1회)', submits === 1, submits);
+  check('결과 화면 재진입으로 평균 중복 없음', mpAvg() === avg0 + 1, mpAvg() - avg0);
+
+  // ── #74: 앱 재시작 뒤 끝난 방 자동 재참가 → 등록 완료 유지 ──
+  mpRoom = null; mpPlayers = []; mySeat = null; mpResultOpen = false; mpResult = null; mpLbSubmitted = false;
+  avgMpPrevStatus = null; avgMpCounted = false; avgMpIncludeThisGame = false;
+  localStorage.setItem('yd_mp_code', srv.room.code); localStorage.setItem('yd_mp_name', '나');
+  showScreen('solo');
+  await enterMp(); await tick();
+  check('(전제) 재시작 뒤 재참가 → 결과 화면', currentScreenName() === 'mp-over', currentScreenName());
+  check('재시작 뒤에도 등록 완료 유지, 버튼 잠김', $('#mp-lb-submit').disabled && $('#mp-lb-msg').textContent.includes('등록 완료'), $('#mp-lb-msg').textContent);
+  await mpSubmitScore();
+  check('재시작 뒤 같은 게임 다시 등록 안 됨', submits === 1, submits);
+
+  // ── #75: 끝난 방에서 나간 뒤 같은 방 재참가 → 평균 중복 없음 ──
+  fresh();
+  makeRoom('B', 2);
+  await join('B');
+  serverFinish(); await refetchRoom();
+  const avgB = mpAvg();
+  check('(전제) 방 B 결과 화면', currentScreenName() === 'mp-over', currentScreenName());
+  await mpLeave();
+  check('(전제) 방 나가기 → leave_room', calls[calls.length - 1] === 'leave_room', calls.join());
+  await join('B');
+  check('(전제) 끝난 방 B 재참가 → 결과 화면', currentScreenName() === 'mp-over', currentScreenName());
+  check('끝난 방 재참가해도 평균 그대로', mpAvg() === avgB, mpAvg() - avgB);
+  // 연습(포함 OFF) 게임 C → 포함 ON 게임 D → C 재참가해도 C 는 기록 안 됨
+  await mpLeave();
+  avgSaveInclude(false);
+  makeRoom('C', 3);
+  await join('C');
+  serverFinish(); await refetchRoom();
+  await mpLeave();
+  avgSaveInclude(true);
+  makeRoom('D', 4);
+  await join('D');
+  serverFinish(); await refetchRoom();
+  const avgD = mpAvg();
+  await mpLeave();
+  await join('C');
+  check('연습 게임 방 재참가해도 기록 안 됨', mpAvg() === avgD, mpAvg() - avgD);
+
+  // ── #73: 솔로 중 방이 사라지면 솔로 유지, 멀티로 갈 때 안내 ──
+  await mpLeave();
+  makeRoom('E', 5);
+  await join('E');
+  enterSolo();
+  srv.room = null; // 방 삭제
+  await refetchRoom();
+  check('솔로 중 방 삭제: 솔로 화면 유지', currentScreenName() === 'solo' && mpRoom === null, currentScreenName());
+  await enterMp();
+  check('멀티로 가면 대기실 첫 화면 + 방 종료 안내', currentScreenName() === 'mp-lobby' && !hidden('#mp-entry') && $('#mp-msg').textContent === '방이 종료되었습니다.', $('#mp-msg').textContent);
+
+  // 정리
+  rpc = saved.rpc; mpc.from = saved.from; mpc.channel = saved.channel; mpc.removeChannel = saved.removeChannel;
+  window.fetch = saved.fetch; ensureAnon = saved.ensureAnon;
+  avgSaveInclude(savedInclude);
+  fresh();
+  mpUserId = null;
+  try { localStorage.removeItem('yd_mp_name'); } catch (_) {}
+  reset();
+  showScreen('mp-lobby');
+  return list;
+};

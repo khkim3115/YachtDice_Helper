@@ -1160,6 +1160,7 @@
           maxPlayers: r.max_players, hostId: r.host_id, currentSeat: r.current_seat, round: r.round,
           dice: r.dice || [], held: r.held || [], rollsUsed: r.rolls_used,
           winnerSeat: r.winner_seat, isTie: !!r.is_tie,
+          turnStartedAt: r.turn_started_at || null, // 끝난 게임 식별용(mpGameKey, #74)
         };
       }
       function mapPlayer(p) {
@@ -1435,25 +1436,32 @@
           avgMpIncludeThisGame = avgLoadInclude(); avgMpCounted = false;
         }
         // 결과 화면(#83): 끝나는 순간 열고 새 게임이 시작되면 닫음. 끝난 상태인 동안만 스냅샷 갱신.
-        if (mpRoom.status === 'finished' && avgMpPrevStatus !== 'finished') mpResultOpen = true;
+        const justFinished = mpRoom.status === 'finished' && avgMpPrevStatus !== 'finished';
+        if (justFinished) mpResultOpen = true;
         if (mpRoom.status === 'playing') mpResultOpen = false;
         if (mpRoom.status === 'finished') mpResult = { room: mpRoom, players: mpPlayers };
         avgMpPrevStatus = mpRoom.status;
         // finished 상태로 갱신될 때마다 재시도(스코어카드 완성 전이면 avgMpTryRecord 내부에서 대기).
         if (mpRoom.status === 'finished') avgMpTryRecord();
+        // 결과 화면 등록 상태는 게임마다 한 번만 초기화(#74). 화면에 들어갈 때마다 하면 같은 게임을 다시 등록할 수 있음.
+        if (justFinished) initMpOver();
+        // 솔로 화면이면 화면은 그대로 둠(#73). 멀티 화면은 트레이 '멀티플레이'(enterMp)로 돌아올 때 맞춤.
+        if (currentScreenName() === 'solo') return;
         const target = mpTargetScreen();
-        if (currentScreenName() !== target) {
-          showScreen(target);
-          if (target === 'mp-over') initMpOver();
-        }
+        if (currentScreenName() !== target) showScreen(target);
       }
+      let mpPendingLobbyMsg = ''; // 솔로 중 방이 사라졌을 때 다음 멀티 진입 때 보여 줄 안내(#73)
       function handleRoomGone() {
+        const inSolo = currentScreenName() === 'solo';
         if (mpChannel) { mpc.removeChannel(mpChannel); mpChannel = null; }
         mpRoom = null; mpPlayers = []; mySeat = null; mpSelectedSeat = null;
         mpMessages = []; mpChatSeen = 0; closeChat(); mpHeldSync.reset(); mpResultOpen = false; mpResult = null; mpResetSocial();
-        avgMpPrevStatus = null; avgMpCounted = false; // 다음 게임이 새로 잠기도록.
+        // 다음 게임이 새로 잠기도록. 포함 여부도 지워야 끝난 방 재참가 때 다시 기록되지 않음(#75, 웹 leave() 와 같음).
+        avgMpPrevStatus = null; avgMpCounted = false; avgMpIncludeThisGame = false;
         try { localStorage.removeItem('yd_mp_code'); } catch (_) {}
-        showScreen('mp-lobby'); renderLobby();
+        renderLobby();
+        if (inSolo) { mpPendingLobbyMsg = '방이 종료되었습니다.'; return; } // 솔로 화면은 그대로(#73)
+        showScreen('mp-lobby');
         setLobbyMsg('방이 종료되었습니다.');
       }
 
@@ -1660,6 +1668,10 @@
 
       // ── 렌더: 종료 ──
       let mpLbSubmitted = false;
+      // 끝난 게임 식별(#74): 방 하나에서 여러 판을 하므로(#83) 방 id 와 마지막 차례 시작 시각으로 구분.
+      // 등록한 게임은 기기에 남겨 두어 앱을 다시 켜고 끝난 방에 다시 들어와도 같은 게임은 다시 등록하지 않음.
+      const MP_LB_GAME_KEY = 'yd_mp_lb_game';
+      function mpGameKey(room) { return room.id + '@' + (room.turnStartedAt || ''); }
       function initMpOver() {
         const msg = document.getElementById('mp-lb-msg');
         const btn = document.getElementById('mp-lb-submit');
@@ -1667,10 +1679,12 @@
         // 헬퍼 허용 방은 방 단위로 리더보드 등록 제외(웹 MpGameOver 와 동일 — 실제로 헬퍼를 봤는지와 무관).
         const view = mpResultView();
         const blocked = !!(view && view.room.helperAllowed);
+        let done = false;
+        try { done = !!view && localStorage.getItem(MP_LB_GAME_KEY) === mpGameKey(view.room); } catch (_) {}
         if (nm) nm.style.display = blocked ? 'none' : '';
-        if (btn) { btn.style.display = blocked ? 'none' : ''; btn.disabled = false; }
-        if (msg) msg.textContent = blocked ? '헬퍼 허용 방 — 리더보드 등록 제외' : '';
-        mpLbSubmitted = false;
+        if (btn) { btn.style.display = blocked ? 'none' : ''; btn.disabled = done; }
+        if (msg) msg.textContent = blocked ? '헬퍼 허용 방 — 리더보드 등록 제외' : (done ? '✓ 등록 완료' : '');
+        mpLbSubmitted = done;
         try { if (nm) nm.value = localStorage.getItem('yd_lb_name') || localStorage.getItem('yd_mp_name') || ''; } catch (_) {}
         avgMpTryRecord(); // 정상 종료 1회 기록(멱등 — routeMpScreen 에서 이미 반영됐을 수 있음)
       }
@@ -1720,7 +1734,7 @@
             body: JSON.stringify({ p_nickname: nm, p_score: myTotal, p_mode: 'multi', p_rule_preset: preset }),
           });
           if (!res.ok) throw new Error('HTTP ' + res.status);
-          try { localStorage.setItem('yd_lb_name', nm); } catch (_) {}
+          try { localStorage.setItem('yd_lb_name', nm); localStorage.setItem(MP_LB_GAME_KEY, mpGameKey(view.room)); } catch (_) {}
           msg.textContent = '✓ 등록 완료';
         } catch (e) {
           mpLbSubmitted = false; msg.textContent = '실패 (오프라인?)'; btn.disabled = false;
@@ -1882,7 +1896,7 @@
         if (mpChannel) { mpc.removeChannel(mpChannel); mpChannel = null; }
         mpRoom = null; mpPlayers = []; mySeat = null; mpSelectedSeat = null;
         mpMessages = []; mpChatSeen = 0; closeChat(); mpHeldSync.reset(); mpResultOpen = false; mpResult = null; mpResetSocial();
-        avgMpPrevStatus = null; avgMpCounted = false; // 다음 게임이 새로 잠기도록.
+        avgMpPrevStatus = null; avgMpCounted = false; avgMpIncludeThisGame = false; // 다음 게임이 새로 잠기도록(#75).
         try { localStorage.removeItem('yd_mp_code'); } catch (_) {}
         showScreen('mp-lobby'); renderLobby(); setLobbyMsg('');
       }
@@ -1900,13 +1914,15 @@
       // 숨은 솔로 보드에 반영되지 않아 헤더 ◇/◆ 와 요약 줄이 어긋난다 → 보이게 된 지금 다시 그린다(#69).
       function enterSolo() {
         showScreen('solo');
+        // 끝난 솔로 게임이면 멀티 화면이 숨긴 결과창을 다시 보여 줌(#73). gameOver() 는 등록 상태를 초기화하므로 표시만.
+        if (state.turn >= 12) document.getElementById('over').classList.remove('hidden');
         render();
       }
 
       // ── 멀티 진입(트레이 '멀티플레이') ──
       async function enterMp() {
         if (mpRoom) { showScreen(mpTargetScreen()); renderMp(); return; }
-        showScreen('mp-lobby'); renderLobby(); setLobbyMsg('');
+        showScreen('mp-lobby'); renderLobby(); setLobbyMsg(mpPendingLobbyMsg); mpPendingLobbyMsg = '';
         try { await ensureAnon(); } catch (e) { setLobbyMsg(mpHumanError(e)); return; }
         let code = null, name = null;
         try { code = localStorage.getItem('yd_mp_code'); name = localStorage.getItem('yd_mp_name'); } catch (_) {}
