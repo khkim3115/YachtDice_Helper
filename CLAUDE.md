@@ -25,7 +25,7 @@ Desktop tray app (own `package.json`/`node_modules`; runtime is self-contained, 
 ```bash
 cd desktop && npm install && npm start    # run the Electron tray app
 cd desktop && npm run dist                 # build installer → desktop/release/*.exe
-cd desktop && npm run test:helper          # helper renderer tests (hidden window, real popup.html), once per scale 1x/2x/3x; YD_SCALES=1.5 for one scale
+cd desktop && npm run test:helper          # helper renderer tests (hidden window, real popup.html), once per scale 1x/2x/3x (macOS: OS scale only, Chromium ignores the forced scale there); YD_SCALES=1.5 for one scale
 ```
 
 CI runs `test:helper` on PRs that touch `desktop/`, `src/core`, `src/engine`, `src/precompute` or `public/V*.bin` (`.github/workflows/desktop-check.yml`, Windows), and again before packaging in `desktop-release.yml` (Windows and macOS).

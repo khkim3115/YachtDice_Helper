@@ -82,7 +82,8 @@ npm run test:helper  # 헬퍼 렌더러 테스트. 숨은 창에서 실제 popup
 ```
 
 > `test:helper` 는 배율마다 Electron 을 따로 띄우고 임시 프로필을 지움(이전 실행이 남긴 10분 넘은 `yd-test-helper-*` 폴더도 정리).
-> 한 배율만 보려면 `YD_SCALES=1.5 npm run test:helper`. CI 는 트레이, 엔진, 테이블을 바꾼 PR(`desktop-check.yml`)과
+> 한 배율만 보려면 `YD_SCALES=1.5 npm run test:helper`, OS 배율 그대로는 `YD_SCALES=os`. macOS 는 Chromium 이 배율 강제를
+> 무시해서 기본이 `os` 한 번임. CI 는 트레이, 엔진, 테이블을 바꾼 PR(`desktop-check.yml`)과
 > 릴리스 빌드 직전(`desktop-release.yml`, Windows 와 macOS)에 같은 테스트를 돌림.
 
 > `./node_modules/.bin/electron .` 로 직접 띄울 땐 `npm run build:engine` 을 먼저 실행하세요(번들이 없으면 헬퍼만 오류 표시).

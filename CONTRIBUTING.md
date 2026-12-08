@@ -60,7 +60,7 @@
    자동 업데이트는 이 semver 를 비교하므로 **안 올리면 기존 설치본이 새 버전을 받지 못한다.**
    웹 패치노트도 함께 낸다면 `changelog.ts` 항목을 같은 PR 에 묶는다(배치 릴리스).
 2. (권장) **드라이런** — `gh workflow run desktop-release.yml --ref <브랜치>`(workflow_dispatch).
-   실제 Windows, macOS 러너에서 헬퍼 렌더러 테스트(1, 2, 3배), 설치 파일과 `latest.yml` 생성, 헬퍼 엔진과 가치 테이블 동봉을 검증함(릴리스 첨부 단계는 건너뜀).
+   실제 Windows, macOS 러너에서 헬퍼 렌더러 테스트(Windows 1, 2, 3배, macOS OS 배율), 설치 파일과 `latest.yml` 생성, 헬퍼 엔진과 가치 테이블 동봉을 검증함(릴리스 첨부 단계는 건너뜀).
    워크플로 아티팩트로 받은 `latest.yml` 의 `version` 이 새 버전인지도 확인한다.
 3. **squash 머지** 후 머지 커밋에 annotated 태그 `tray-vX.Y.Z`(웹 버전도 올렸다면 `web-vX.Y.Z` 도)를 달아 push 한다.
 4. **발행** — `gh release create tray-vX.Y.Z --verify-tag --latest --title … --notes-file …`.
@@ -75,7 +75,7 @@
 
 - `npm run typecheck`
 - `npm test`
-- `desktop/` 를 바꿨다면 `cd desktop && npm run test:helper`. 숨은 창에서 실제 `popup.html` 의 헬퍼를 1, 2, 3배 화면 배율로 각각 검증함(화면 표시 없음).
+- `desktop/` 를 바꿨다면 `cd desktop && npm run test:helper`. 숨은 창에서 실제 `popup.html` 의 헬퍼를 1, 2, 3배 화면 배율로 각각 검증함(화면 표시 없음, macOS 는 OS 배율 한 번).
   트레이, 엔진, 가치 테이블 경로를 바꾼 PR 은 CI(`desktop-check.yml`)도 같은 테스트를 돌림.
 - 룰·상태 인덱스(`src/core/rules.ts` · `stateIndex.ts` · `dice.ts`)를 바꿨다면 `npm run build:table` · `npm run build:table:additional`
   로 가치 테이블을 다시 만들어 **커밋**한다 — 웹 배포는 `prebuild` 가 재생성하지만 트레이 앱은 커밋된 `public/V*.bin` 을 그대로 동봉한다.
