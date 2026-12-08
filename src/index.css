@@ -94,6 +94,9 @@ button:disabled {
   max-width: 1040px;
   margin: 0 auto;
   padding: 22px 18px 60px;
+  /* 노치, 홈 인디케이터 영역(#98). 데스크톱은 env() 가 0 이라 위와 같음 */
+  padding: max(22px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(60px, env(safe-area-inset-bottom))
+    max(18px, env(safe-area-inset-left));
 }
 
 .topbar {
@@ -126,9 +129,11 @@ button:disabled {
   text-decoration: none;
   white-space: nowrap;
 }
-.hub-link:hover {
-  color: var(--text);
-  text-decoration: underline;
+@media (hover: hover) {
+  .hub-link:hover {
+    color: var(--text);
+    text-decoration: underline;
+  }
 }
 @media (display-mode: standalone) {
   .hub-link {
@@ -170,8 +175,10 @@ button:disabled {
   display: grid;
   place-items: center;
 }
-.gear:hover {
-  background: var(--surface-2);
+@media (hover: hover) {
+  .gear:hover {
+    background: var(--surface-2);
+  }
 }
 
 .install-btn {
@@ -185,8 +192,10 @@ button:disabled {
   font-size: 14px;
   white-space: nowrap;
 }
-.install-btn:hover {
-  background: rgba(108, 140, 255, 0.14);
+@media (hover: hover) {
+  .install-btn:hover {
+    background: rgba(108, 140, 255, 0.14);
+  }
 }
 
 .layout {
@@ -249,8 +258,10 @@ button:disabled {
 .die.clickable {
   cursor: pointer;
 }
-.die.clickable:hover {
-  transform: translateY(-3px);
+@media (hover: hover) {
+  .die.clickable:hover {
+    transform: translateY(-3px);
+  }
 }
 .die.idle {
   opacity: 0.4;
@@ -330,8 +341,10 @@ button:disabled {
   font-weight: 700;
   font-size: 14px;
 }
-.undo-btn:not(:disabled):hover {
-  background: var(--surface-3);
+@media (hover: hover) {
+  .undo-btn:not(:disabled):hover {
+    background: var(--surface-3);
+  }
 }
 .undo-btn:disabled {
   opacity: 0.4;
@@ -347,8 +360,10 @@ button:disabled {
   box-shadow: 0 8px 18px var(--accent-glow);
   transition: transform 0.1s ease, filter 0.1s ease;
 }
-.roll-btn:not(:disabled):hover {
-  filter: brightness(1.07);
+@media (hover: hover) {
+  .roll-btn:not(:disabled):hover {
+    filter: brightness(1.07);
+  }
 }
 .roll-btn:not(:disabled):active {
   transform: translateY(2px);
@@ -403,9 +418,11 @@ button:disabled {
   cursor: pointer;
   border-color: var(--border);
 }
-.sc-row.open:hover {
-  background: var(--surface-3);
-  border-color: var(--accent);
+@media (hover: hover) {
+  .sc-row.open:hover {
+    background: var(--surface-3);
+    border-color: var(--accent);
+  }
 }
 /* 기록된 칸: 패널에 가라앉은 "완료" 룩. 전체를 흐리게 하던 opacity 대신 다중 단서로 구분. */
 .sc-row.filled {
@@ -730,9 +747,11 @@ button:disabled {
   border-color: var(--gold);
   background: var(--gold-soft);
 }
-.sc-row.master-target:hover {
-  border-color: var(--gold);
-  background: var(--gold-soft);
+@media (hover: hover) {
+  .sc-row.master-target:hover {
+    border-color: var(--gold);
+    background: var(--gold-soft);
+  }
 }
 .sc-points.master {
   color: var(--gold);
@@ -806,6 +825,7 @@ button:disabled {
 .gameover-card {
   width: min(460px, 92vw);
   max-height: 92vh;
+  max-height: 92dvh; /* 모바일 주소창 높이 반영(#98) */
   overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -907,8 +927,10 @@ button:disabled {
   font-weight: 700;
   font-size: 15px;
 }
-.ghost-btn:hover {
-  background: var(--surface-3);
+@media (hover: hover) {
+  .ghost-btn:hover {
+    background: var(--surface-3);
+  }
 }
 .result-btn {
   height: 40px;
@@ -920,8 +942,10 @@ button:disabled {
   font-weight: 700;
   font-size: 14px;
 }
-.result-btn:hover {
-  background: var(--gold-soft);
+@media (hover: hover) {
+  .result-btn:hover {
+    background: var(--gold-soft);
+  }
 }
 .again-btn {
   flex: 1;
@@ -945,8 +969,10 @@ button:disabled {
   display: grid;
   place-items: center;
 }
-.theme-btn:hover {
-  background: var(--surface-2);
+@media (hover: hover) {
+  .theme-btn:hover {
+    background: var(--surface-2);
+  }
 }
 
 /* ── 도움말 ─────────────────────────────────────────── */
@@ -960,8 +986,10 @@ button:disabled {
   display: grid;
   place-items: center;
 }
-.help-btn:hover {
-  background: var(--surface-2);
+@media (hover: hover) {
+  .help-btn:hover {
+    background: var(--surface-2);
+  }
 }
 
 .help {
@@ -976,6 +1004,7 @@ button:disabled {
 .help-card {
   width: min(720px, 92vw);
   max-height: 92vh;
+  max-height: 92dvh;
   overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1086,8 +1115,10 @@ button:disabled {
   font-weight: 700;
   font-size: 13px;
 }
-.pwa-toast-btn:hover {
-  filter: brightness(1.07);
+@media (hover: hover) {
+  .pwa-toast-btn:hover {
+    filter: brightness(1.07);
+  }
 }
 .pwa-toast-close {
   flex: none;
@@ -1100,9 +1131,11 @@ button:disabled {
   display: grid;
   place-items: center;
 }
-.pwa-toast-close:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .pwa-toast-close:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 
 /* ── 홈(모드 선택) ──────────────────────────────────── */
@@ -1125,8 +1158,10 @@ button:disabled {
   box-shadow: 0 8px 18px var(--accent-glow);
   transition: transform 0.1s ease, filter 0.1s ease;
 }
-.home-solo:hover {
-  filter: brightness(1.05);
+@media (hover: hover) {
+  .home-solo:hover {
+    filter: brightness(1.05);
+  }
 }
 .home-solo:active {
   transform: translateY(2px);
@@ -1244,8 +1279,10 @@ button:disabled {
   font-weight: 700;
   font-size: 15px;
 }
-.mp-primary:not(:disabled):hover {
-  filter: brightness(1.07);
+@media (hover: hover) {
+  .mp-primary:not(:disabled):hover {
+    filter: brightness(1.07);
+  }
 }
 .mp-error {
   margin-top: 14px;
@@ -1310,9 +1347,11 @@ button:disabled {
   font-size: 13px;
   font-weight: 600;
 }
-.lc-copy:hover {
-  background: var(--accent);
-  color: #fff;
+@media (hover: hover) {
+  .lc-copy:hover {
+    background: var(--accent);
+    color: #fff;
+  }
 }
 .lobby-hint {
   margin: 0;
@@ -1435,8 +1474,10 @@ button:disabled {
   cursor: pointer;
   transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.05s ease;
 }
-.mini.clickable:hover {
-  border-color: var(--accent);
+@media (hover: hover) {
+  .mini.clickable:hover {
+    border-color: var(--accent);
+  }
 }
 .mini.clickable:active {
   transform: translateY(1px);
@@ -1592,8 +1633,10 @@ button:disabled {
   font-weight: 700;
   font-size: 15px;
 }
-.lb-register-btn:hover {
-  filter: brightness(1.05);
+@media (hover: hover) {
+  .lb-register-btn:hover {
+    filter: brightness(1.05);
+  }
 }
 /* 이미 등록한 게임 — 등록 버튼 대신 잠긴 완료 표시(재등록 방지). */
 .lb-registered {
@@ -1723,8 +1766,10 @@ button:disabled {
   text-decoration: none;
   cursor: pointer;
 }
-.dl-btn:hover {
-  filter: brightness(1.07);
+@media (hover: hover) {
+  .dl-btn:hover {
+    filter: brightness(1.07);
+  }
 }
 .dl-btn:disabled {
   background: var(--surface-2);
@@ -1775,6 +1820,7 @@ button:disabled {
 .patchnotes-card {
   width: min(440px, 92vw);
   max-height: 86vh;
+  max-height: 86dvh;
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -1814,10 +1860,12 @@ button:disabled {
   border-radius: 8px;
   cursor: pointer;
 }
-.pn-back:hover,
-.pn-x:hover {
-  color: var(--text);
-  background: var(--surface-2);
+@media (hover: hover) {
+  .pn-back:hover,
+  .pn-x:hover {
+    color: var(--text);
+    background: var(--surface-2);
+  }
 }
 
 /* 스크롤 영역(목록/상세) — 헤더·푸터는 고정, 본문만 스크롤. */
@@ -1844,8 +1892,10 @@ button:disabled {
 .pn-row:last-child {
   border-bottom: none;
 }
-.pn-row:hover {
-  background: var(--surface-2);
+@media (hover: hover) {
+  .pn-row:hover {
+    background: var(--surface-2);
+  }
 }
 .pn-row-head {
   display: flex;
@@ -1968,8 +2018,10 @@ button:disabled {
   border: none;
   cursor: pointer;
 }
-.pn-close:hover {
-  filter: brightness(1.05);
+@media (hover: hover) {
+  .pn-close:hover {
+    filter: brightness(1.05);
+  }
 }
 
 /* ── 피드백 모달 ─────────────────────────────────────── */
@@ -2055,9 +2107,11 @@ button:disabled {
   color: var(--muted);
   text-decoration: none;
 }
-.fb-gh:hover {
-  color: var(--text);
-  text-decoration: underline;
+@media (hover: hover) {
+  .fb-gh:hover {
+    color: var(--text);
+    text-decoration: underline;
+  }
 }
 .fb-gh-sub {
   opacity: 0.7;
@@ -2084,9 +2138,11 @@ button:disabled {
     border-color 0.15s,
     background 0.15s;
 }
-.fb-community-link:hover {
-  border-color: var(--accent);
-  background: var(--surface-3);
+@media (hover: hover) {
+  .fb-community-link:hover {
+    border-color: var(--accent);
+    background: var(--surface-3);
+  }
 }
 /* ── 멀티플레이 채팅(떠 있는 토글 패널) ── */
 .chat-fab {
@@ -2104,8 +2160,10 @@ button:disabled {
   box-shadow: var(--shadow);
   z-index: 50;
 }
-.chat-fab:hover {
-  filter: brightness(1.08);
+@media (hover: hover) {
+  .chat-fab:hover {
+    filter: brightness(1.08);
+  }
 }
 .chat-badge {
   position: absolute;
@@ -2131,6 +2189,7 @@ button:disabled {
   max-width: calc(100vw - 32px);
   height: 440px;
   max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -2161,9 +2220,11 @@ button:disabled {
   padding: 4px 6px;
   border-radius: 8px;
 }
-.chat-close:hover {
-  background: var(--surface-3);
-  color: var(--text);
+@media (hover: hover) {
+  .chat-close:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
 }
 .chat-msgs {
   flex: 1 1 auto;
@@ -2259,8 +2320,10 @@ button:disabled {
   padding: 0 14px;
   border-radius: 10px;
 }
-.chat-send:hover:not(:disabled) {
-  filter: brightness(1.08);
+@media (hover: hover) {
+  .chat-send:hover:not(:disabled) {
+    filter: brightness(1.08);
+  }
 }
 
 /* 모바일 — 하단 시트(전체 폭). */
@@ -2272,6 +2335,7 @@ button:disabled {
     width: 100%;
     max-width: 100%;
     height: 60vh;
+    height: 60dvh;
     border-radius: var(--radius) var(--radius) 0 0;
   }
   .chat-fab {
@@ -2295,8 +2359,10 @@ button:disabled {
 .sc-row.kibitz-pick {
   cursor: pointer;
 }
-.sc-row.kibitz-pick:hover {
-  border-color: var(--accent);
+@media (hover: hover) {
+  .sc-row.kibitz-pick:hover {
+    border-color: var(--accent);
+  }
 }
 .sc-badge.kibitz {
   color: var(--accent);
@@ -2354,4 +2420,172 @@ button:disabled {
 }
 @media (prefers-reduced-motion: reduce) {
   .nudge-toast { animation: none; }
+}
+
+/* ── 모바일, 설치형 PWA (#98) ─────────────────────────── */
+/* 헤더 묶음: 데스크톱은 상자 없이 지금 배치 그대로, 좁은 화면에서만 바뀜 */
+.topbar-children,
+.hdr-extra {
+  display: contents;
+}
+.hdr-more {
+  display: none;
+  position: relative;
+}
+.hdr-more-btn {
+  position: relative;
+}
+.hdr-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 45;
+  min-width: 190px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+.hdr-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 15px;
+  text-align: left;
+}
+.hdr-menu-new {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bad);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
+@media (hover: hover) {
+  .hdr-menu button:hover {
+    background: var(--surface-2);
+  }
+}
+/* 터치할 때 파란 탭 표시 대신 각 요소의 눌림 표시만 */
+button,
+a,
+[role='button'] {
+  -webkit-tap-highlight-color: transparent;
+}
+.die.clickable:active {
+  transform: scale(0.95);
+}
+
+/* 한 열 배치(820px 이하): 주사위와 굴리기 버튼을 화면 아래에 고정, 점수표는 그 위에서 스크롤 */
+@media (max-width: 820px) {
+  .tray-panel {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    margin: 0;
+    border-bottom: none;
+    border-radius: 18px 18px 0 0;
+    padding: 10px max(12px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .tray-panel + .panel {
+    margin-top: 0;
+  }
+  .tray-panel .tray {
+    gap: 8px;
+  }
+  .tray-panel .dice-row {
+    gap: 8px;
+  }
+  /* 주사위는 폭에 맞게 줄이되 정사각형 유지(5개 + 간격 4개 + 좌우 여백) */
+  .tray-panel .die {
+    width: min(64px, calc((100vw - 56px) / 5));
+    height: min(64px, calc((100vw - 56px) / 5));
+  }
+  .app.has-tray {
+    padding-bottom: calc(var(--tray-h, 190px) + 16px);
+  }
+  .app.has-tray .chat-fab,
+  .app.has-tray .pwa-toast,
+  .app.has-tray .mp-error.toast {
+    bottom: calc(var(--tray-h, 190px) + 12px);
+  }
+}
+
+/* 좁은 화면(640px 이하): 헤더 두 줄(첫 줄 홈, 테마, 더보기, 설정 / 둘째 줄 화면별 요소), 터치 크기 44px */
+@media (max-width: 640px) {
+  .topbar {
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .brand {
+    flex: none;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  .brand h1 {
+    font-size: 19px;
+    white-space: nowrap;
+  }
+  .brand .sub {
+    font-size: 12px;
+  }
+  .topbar-right {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .hdr-extra {
+    display: none;
+  }
+  .hdr-more {
+    display: block;
+  }
+  .topbar-children {
+    display: flex;
+    order: 10;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 6px;
+  }
+  .topbar-right > .theme-btn,
+  .topbar-right > .gear,
+  .hdr-more-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .sc-row {
+    min-height: 44px;
+  }
+  /* iOS 는 16px 보다 작은 입력칸에 초점이 가면 화면을 확대함 */
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
+/* 채팅 하단 시트(560px 이하)와 채팅 버튼도 홈 인디케이터를 피함 */
+@media (max-width: 560px) {
+  .chat-panel {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .chat-fab {
+    bottom: calc(14px + env(safe-area-inset-bottom));
+  }
 }
