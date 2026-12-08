@@ -16,6 +16,7 @@ npm run build          # prebuild regenerates V.bin + V.additional.bin, then tsc
 npm run preview        # serve the build; use this (not dev) to test PWA install / offline
 npm run build:table    # ~10s, backward-induction precompute → public/V.bin (Node, via tsx)
 npm run build:table:additional   # ~65–75s, additional-ruleset table → public/V.additional.bin (~4 MiB)
+npm run check:table    # do the committed tables and public/V.meta.json match the current sources? (the tray build runs the same check)
 npm run generate-pwa-assets   # regenerate public/ icons from public/icon.svg
 ```
 
@@ -28,7 +29,7 @@ cd desktop && npm run dist                 # build installer → desktop/release
 cd desktop && npm run test:helper          # helper renderer tests (hidden window, real popup.html), once per scale 1x/2x/3x (macOS: OS scale only, Chromium ignores the forced scale there); YD_SCALES=1.5 for one scale
 ```
 
-CI runs `test:helper` on PRs that touch `desktop/`, `src/core`, `src/engine`, `src/precompute` or `public/V*.bin` (`.github/workflows/desktop-check.yml`, Windows), and again before packaging in `desktop-release.yml` (Windows and macOS).
+CI runs `test:helper` on PRs that touch `desktop/`, `src/core`, `src/engine`, `src/precompute`, `public/V*.bin`, `public/V.meta.json` or `scripts/table-meta.cjs` (`.github/workflows/desktop-check.yml`, Windows), and again before packaging in `desktop-release.yml` (Windows and macOS).
 
 ## The helper engine (the core, non-obvious part)
 
@@ -42,9 +43,12 @@ The helper computes a **true whole-game optimal expected value** via a two-stage
 
 - **`CATEGORY_IDS` order in `src/core/rules.ts` is the V.bin bit index (0..11).** Reordering it silently corrupts every cached value. The comment there says so — heed it.
 - **The state packing in `src/core/stateIndex.ts` (`packState`, `UPPER_LEVELS`) is the byte layout of V.bin.** Precompute and runtime must agree exactly.
-- **Changing any field of `RuleConfig` (`DEFAULT_RULES` in `rules.ts`) invalidates V.bin.** You must rerun `npm run build:table` or the helper's advice will be wrong but plausible. `prebuild` regenerates V.bin before every `npm run build`, but `npm run dev` uses the committed `public/V.bin` as-is.
+- **Changing anything the precompute imports invalidates the tables** (today `src/core/{rules,dice,scoring,stateIndex}.ts`, `src/engine/{optimalLeaf,withinTurnDP}.ts` and `src/precompute/`; any `RuleConfig` field counts). Rerun both `npm run build:table` and `npm run build:table:additional` and commit `public/V.bin`, `public/V.additional.bin` and `public/V.meta.json` together, or the helper's advice will be wrong but plausible. `prebuild` regenerates the tables before every `npm run build`, but `npm run dev` uses the committed files as-is.
 - `src/core/dice.ts` holds the static multiset combinatorics (hand/keep enumeration, transition probabilities) shared by precompute and runtime — treat its index mappings as a frozen contract too.
-- The tray app ships the **committed** `public/V*.bin` (desktop CI doesn't regenerate them; `desktop/scripts/build-engine.cjs` only size/sanity-checks). After any rules/index change, regenerate **and commit** both tables, or the tray helper will be wrong but plausible. The tray re-implements the helper *gating* (`helperUsed`, helper-allowed rooms) inline in `desktop/popup.html` — keep it in sync with `gameStore.ts`/`MpGameOver.tsx`.
+- The tray app ships the **committed** `public/V*.bin` (desktop CI doesn't regenerate them). `build:table` also writes `public/V.meta.json` (`scripts/table-meta.cjs`: sha256 of each table plus of every source the precompute imports, CRLF normalized), and `desktop/scripts/build-engine.cjs` fails the tray build (and so the PR check and release CI) when the meta doesn't match the current sources or tables. A comment-only edit to those sources trips it too: regenerate (same bytes) and commit the new meta.
+- **Table known values have one home: `KNOWN` in `desktop/scripts/build-engine.cjs`** (empty-card value per preset and one advice probe each). After an intentional rule change, update `KNOWN` only. It is injected into the bundle as `YDEngine.TABLE_SANITY`, which `popup.html` (table load check) and `main.js` (`YD_SMOKE`) read; the expectations in `test-helper.page.js` are ordinary test data.
+- **`src/core` and `src/engine` must not import npm packages.** The tray bundles them with desktop's own esbuild and desktop CI has no root `node_modules`; `build-engine` fails if the bundle pulls a package in.
+- The tray re-implements the helper *gating* (`helperUsed`, helper-allowed rooms) inline in `desktop/popup.html`. Keep it in sync with `gameStore.ts`/`MpGameOver.tsx`.
 
 `src/core/rules.ts` is the single source of truth for categories, scoring rules, and dice/roll counts — `core`, `engine`, `precompute`, and `ui` all import from it.
 

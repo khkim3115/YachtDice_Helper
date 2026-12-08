@@ -26,7 +26,8 @@ npm run dist
 
 `npm run dist` 는 먼저 `predist`(= `build:engine`)로 헬퍼 엔진을 `vendor/yd-engine.js` 로 번들하고 `../public/V*.bin` 을
 동봉하므로 **저장소 전체**(루트 `src/`·`public/`)가 있어야 합니다 — `desktop/` 만 떼어서는 빌드되지 않습니다(루트 `npm install` 은
-불필요). 테이블은 **커밋된 파일**을 그대로 쓰니, 룰을 바꿨다면 루트에서 재생성·커밋한 뒤 빌드하세요.
+불필요). 테이블은 **커밋된 파일**을 그대로 씀. 테이블을 만드는 소스가 그 뒤 바뀌었으면 `build:engine` 이 `public/V.meta.json` 과
+대조해 빌드를 멈춤(루트에서 `npm run build:table`, `npm run build:table:additional` 로 다시 만들어 메타와 함께 커밋).
 
 > **배포(GitHub Releases)** — 웹 홈의 *앱으로 받기 → 트레이 앱* 버튼은 고정 자산
 > `releases/latest/download/YachtDice-Tray-Setup.exe` 를 가리킵니다([`src/ui/DownloadCards.tsx`](../src/ui/DownloadCards.tsx)).

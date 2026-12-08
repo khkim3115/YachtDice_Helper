@@ -77,6 +77,10 @@
 - `npm test`
 - `desktop/` 를 바꿨다면 `cd desktop && npm run test:helper`. 숨은 창에서 실제 `popup.html` 의 헬퍼를 1, 2, 3배 화면 배율로 각각 검증함(화면 표시 없음, macOS 는 OS 배율 한 번).
   트레이, 엔진, 가치 테이블 경로를 바꾼 PR 은 CI(`desktop-check.yml`)도 같은 테스트를 돌림.
-- 룰·상태 인덱스(`src/core/rules.ts` · `stateIndex.ts` · `dice.ts`)를 바꿨다면 `npm run build:table` · `npm run build:table:additional`
-  로 가치 테이블을 다시 만들어 **커밋**한다 — 웹 배포는 `prebuild` 가 재생성하지만 트레이 앱은 커밋된 `public/V*.bin` 을 그대로 동봉한다.
+- 테이블을 만드는 소스(precompute 가 import 하는 파일. 지금은 `src/core` 의 `rules.ts`, `stateIndex.ts`, `dice.ts`, `scoring.ts`,
+  `src/engine` 의 `optimalLeaf.ts`, `withinTurnDP.ts`, 그리고 `src/precompute/`)를 바꿨다면 `npm run build:table`, `npm run build:table:additional`
+  로 가치 테이블을 다시 만들고 `public/V.bin`, `public/V.additional.bin`, `public/V.meta.json` 을 함께 **커밋**함.
+  웹 배포는 `prebuild` 가 다시 만들지만 트레이 앱은 커밋된 테이블을 그대로 동봉함. 안 다시 만들면 트레이 빌드와 PR CI 가 실패함
+  (`npm run check:table` 로 미리 확인). 주석만 고쳐도 걸리는데, 다시 만들면 테이블은 같은 바이트이고 메타만 바뀜.
+- 룰을 일부러 바꿔 기대값이 달라졌다면 `desktop/scripts/build-engine.cjs` 의 `KNOWN` 만 고침(트레이 `popup.html`, `main.js` 는 번들에 들어간 값을 씀).
 - 로직 변경은 **테스트 먼저**(TDD 권장). 순수 로직은 `src/**/*.test.ts`(node 환경).

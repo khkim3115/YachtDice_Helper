@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build:table": "tsx src/precompute/buildValueTable.ts",
-    "build:table:additional": "tsx src/precompute/buildValueTable.ts additional",
+    "build:table": "tsx src/precompute/buildValueTable.ts && node scripts/table-meta.cjs write default",
+    "build:table:additional": "tsx src/precompute/buildValueTable.ts additional && node scripts/table-meta.cjs write additional",
+    "check:table": "node scripts/table-meta.cjs check",
     "prebuild": "npm run build:table && npm run build:table:additional",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",

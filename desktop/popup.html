@@ -580,10 +580,11 @@
       const HELPER_KEY = 'yd_helper'; // 헬퍼 ON/OFF 기억('1'/'0', 첫 실행 OFF) — 솔로·멀티 공용
       let helperOn = (function () { try { return localStorage.getItem(HELPER_KEY) === '1'; } catch (_) { return false; } })();
       // 프리셋별 가치 테이블(설치본: extraResources → resources/public, dev: 저장소 public/ — 같은 상대 URL).
-      // 테이블↔룰 짝은 절대 교차 금지(createAdvisor 는 검증하지 않음). sanity = 빈 카드 상태값(룰/테이블 뒤바뀜 감지).
+      // 테이블↔룰 짝은 절대 교차 금지(createAdvisor 는 검증하지 않음).
+      // 읽은 테이블 점검 값은 번들의 YDEngine.TABLE_SANITY(빌드 때 build-engine 이 검증해 넣음, #72)를 씀. 여기에 따로 두지 않음.
       const HELPER_TABLE = {
-        default: { url: '../public/V.bin', count: 'STATE_COUNT', rules: 'DEFAULT_RULES', sanity: [0, 191.7609] },
-        additional: { url: '../public/V.additional.bin', count: 'STATE_COUNT_ADDITIONAL', rules: 'ADDITIONAL_RULES', sanity: [1, 227.2057] },
+        default: { url: '../public/V.bin', count: 'STATE_COUNT', rules: 'DEFAULT_RULES' },
+        additional: { url: '../public/V.additional.bin', count: 'STATE_COUNT_ADDITIONAL', rules: 'ADDITIONAL_RULES' },
       };
       const helperTables = {
         default: { status: 'idle', advisor: null, promise: null },
@@ -604,7 +605,10 @@
           if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + spec.url);
           const V = new Float32Array(await res.arrayBuffer());
           if (V.length !== E[spec.count]) throw new Error('테이블 크기 불일치: ' + V.length);
-          if (!(Math.abs(V[spec.sanity[0]] - spec.sanity[1]) < 0.01)) throw new Error('테이블 값 점검 실패');
+          const sanity = E.TABLE_SANITY && E.TABLE_SANITY[preset];
+          if (!sanity) throw new Error('엔진 번들에 테이블 점검 값 없음');
+          // 빌드 때 같은 파일에서 읽은 값이라 사실상 같아야 함. 다른 테이블이 섞이거나 깨지면 실패
+          if (!(Math.abs(V[sanity.index] - sanity.value) < 1e-4)) throw new Error('테이블 값 점검 실패');
           const advisor = E.createAdvisor(V, E[spec.rules]);
           advisor.advise({ scores: {}, masterCells: [] }, [1, 2, 3, 4, 5], 2); // JIT 워밍업(첫 굴림 지연 방지)
           t.advisor = advisor;

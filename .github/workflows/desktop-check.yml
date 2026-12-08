@@ -12,6 +12,8 @@ on:
       - 'src/precompute/**'
       - 'public/V.bin'
       - 'public/V.additional.bin'
+      - 'public/V.meta.json'
+      - 'scripts/table-meta.cjs'
       - '.github/workflows/desktop-check.yml'
       - '.github/workflows/desktop-release.yml'
   workflow_dispatch:
