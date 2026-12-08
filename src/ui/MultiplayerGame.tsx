@@ -35,10 +35,11 @@ export function MultiplayerGame() {
   const isMyTurn =
     room?.status === 'playing' && room.currentSeat !== null && room.currentSeat === mySeat;
 
-  // 헬퍼 허용 방이면 V 테이블 미리 로드.
+  // 헬퍼 허용 방이면 방 규칙의 V 테이블 미리 로드(솔로 규칙과 다를 수 있음, #78).
+  const roomPreset = room?.rulePreset;
   useEffect(() => {
-    if (helperAllowed) void loadTable();
-  }, [helperAllowed, loadTable]);
+    if (helperAllowed && roomPreset) void loadTable(roomPreset);
+  }, [helperAllowed, roomPreset, loadTable]);
 
   // 방이 사라지면 홈으로, 결과를 닫았고 방이 대기실이면 대기실로(#83).
   useEffect(() => {

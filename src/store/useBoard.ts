@@ -57,7 +57,7 @@ export function useBoard(): BoardView {
 
   // 디스플레이 설정은 두 모드 공통으로 솔로 설정을 따른다.
   const settings = useGameStore((s) => s.settings);
-  const tableStatus = useGameStore((s) => s.tableStatus);
+  const tables = useGameStore((s) => s.tables); // 프리셋별 헬퍼 테이블(#78), 보드 프리셋 것을 씀
 
   // 솔로 슬라이스
   const soloCard = useGameStore((s) => s.card);
@@ -121,7 +121,7 @@ export function useBoard(): BoardView {
       helperEnabled: mpRoom.helperAllowed && isMyTurn && RULE_PRESETS[mpRoom.rulePreset].helperSupported,
       showProbabilities: settings.showProbabilities,
       highlightSuggestion: settings.highlightSuggestion,
-      tableStatus,
+      tableStatus: tables[mpRoom.rulePreset].status,
       yachtMasterActive: mpYachtMasterActive,
       roll: () => {
         void mpRoll();
@@ -163,7 +163,7 @@ export function useBoard(): BoardView {
     helperEnabled: settings.helperEnabled && helperSupported,
     showProbabilities: settings.showProbabilities,
     highlightSuggestion: settings.highlightSuggestion,
-    tableStatus,
+    tableStatus: tables[soloRulePreset].status,
     yachtMasterActive,
     roll: soloRoll,
     toggleHold: soloToggleHold,

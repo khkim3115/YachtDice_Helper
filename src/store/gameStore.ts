@@ -28,6 +28,12 @@ import {
 
 export type TableStatus = 'idle' | 'loading' | 'ready' | 'error';
 
+/** 규칙 프리셋 하나의 헬퍼 테이블 상태와 advisor(#78). advisor 는 항상 그 프리셋의 규칙으로 만듦. */
+export interface TableSlot {
+  status: TableStatus;
+  advisor: Advisor | null;
+}
+
 export type ThemeMode = 'light' | 'dark';
 
 export interface Settings {
@@ -56,10 +62,8 @@ interface GameStore {
   /** 이번 턴에 굴린 횟수(0 = 아직 안 굴림). */
   rollsUsed: number;
   settings: Settings;
-  advisor: Advisor | null;
-  /** 현재 로드된 advisor 가 어느 프리셋용인지(보드 프리셋과 불일치 시 조언 미사용). */
-  advisorPreset: RulePresetId | null;
-  tableStatus: TableStatus;
+  /** 규칙 프리셋별 헬퍼 테이블(#78). 솔로 규칙과 방 규칙이 달라도 각자 맞는 테이블을 씀. */
+  tables: Record<RulePresetId, TableSlot>;
   /** 게임 종료 결과 팝업 표시 여부. */
   resultOpen: boolean;
   /** 이번 게임에서 헬퍼 조언이 한 번이라도 표시됐는지(리더보드 등록 자격 판단). newGame 시 리셋. */
@@ -91,7 +95,8 @@ interface GameStore {
   /** 되돌리기 가능 여부(기록 이력이 있고 턴 시작 시점일 때만). */
   canUndo: () => boolean;
 
-  loadTable: () => Promise<void>;
+  /** 헬퍼 테이블 로드. 프리셋을 안 주면 솔로 규칙 프리셋(멀티는 방 규칙 프리셋을 넘김). */
+  loadTable: (preset?: RulePresetId) => Promise<void>;
   roll: () => void;
   toggleHold: (i: number) => void;
   assign: (cat: CategoryId) => void;
@@ -182,9 +187,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   held: Array(DICE_COUNT).fill(false),
   rollsUsed: 0,
   settings: { helperEnabled: false, showProbabilities: true, highlightSuggestion: true },
-  advisor: null,
-  advisorPreset: null,
-  tableStatus: 'idle',
+  tables: { default: { status: 'idle', advisor: null }, additional: { status: 'idle', advisor: null } },
   resultOpen: false,
   helperUsedThisGame: false,
   history: [],
@@ -211,21 +214,22 @@ export const useGameStore = create<GameStore>((set, get) => ({
     return s.history.length > 0 && s.rollsUsed === 0;
   },
 
-  loadTable: async () => {
-    const preset = get().rulePreset;
+  loadTable: async (preset = get().rulePreset) => {
     if (!RULE_PRESETS[preset].helperSupported) return;
-    if (get().tableStatus === 'loading' || get().tableStatus === 'ready') return;
-    set({ tableStatus: 'loading' });
+    const status = get().tables[preset].status;
+    if (status === 'loading' || status === 'ready') return;
+    const setSlot = (slot: TableSlot) => set({ tables: { ...get().tables, [preset]: slot } });
+    setSlot({ status: 'loading', advisor: null });
     try {
       const additional = preset === 'additional';
       const file = additional ? 'V.additional.bin' : 'V.bin';
       const expected = additional ? STATE_COUNT_ADDITIONAL : STATE_COUNT;
       const V = await loadValueTable(`${import.meta.env.BASE_URL}${file}`, expected);
-      const advisor = createAdvisor(V, get().rules);
-      set({ advisor, advisorPreset: preset, tableStatus: 'ready' });
+      // 테이블과 규칙은 짝이 고정. 솔로 규칙(get().rules)이 아니라 그 프리셋의 규칙으로 만듦.
+      setSlot({ status: 'ready', advisor: createAdvisor(V, RULE_PRESETS[preset].config) });
     } catch (e) {
       console.error(e);
-      set({ tableStatus: 'error' });
+      setSlot({ status: 'error', advisor: null });
     }
   },
 
@@ -367,10 +371,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       history: [],
       undoUsedThisGame: false,
       scoreSubmittedThisGame: false,
-      // 프리셋이 바뀌면 이전 테이블/advisor 는 무효 → 리셋해 새 프리셋용으로 다시 로드.
-      advisor: null,
-      advisorPreset: null,
-      tableStatus: 'idle',
+      // 헬퍼 테이블은 프리셋별로 보관하므로 그대로 둠(돌아오면 다시 받지 않음, #78).
       // 헬퍼 미지원 프리셋이면 토글을 끈다(현재는 둘 다 지원이라 사실상 그대로 유지).
       settings: preset.helperSupported
         ? get().settings
@@ -386,7 +387,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({ settings: { ...get().settings, ...patch } });
     if (
       patch.helperEnabled &&
-      get().tableStatus === 'idle' &&
+      get().tables[get().rulePreset].status === 'idle' &&
       RULE_PRESETS[get().rulePreset].helperSupported
     ) {
       void get().loadTable();

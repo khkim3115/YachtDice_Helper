@@ -61,7 +61,7 @@ src/precompute/  Node-only V.bin builder
 
 ### Stores (Zustand)
 - `appStore.ts` — lightweight client routing via a `screen` enum (`home`/`solo`/`lobby`/`mpgame`/`leaderboard`); `main.tsx` switches on it. No react-router.
-- `gameStore.ts` — solo game state, settings, theme, and the loaded `advisor`. Tracks `helperUsedThisGame` (gates leaderboard eligibility — helper-assisted scores are blocked from submission client-side; `submit_score` has no helper field). `loadTable()` lazy-loads V.bin.
+- `gameStore.ts` — solo game state, settings, theme, and the helper tables per rule preset (`tables[preset]`, #78). Tracks `helperUsedThisGame` (gates leaderboard eligibility — helper-assisted scores are blocked from submission client-side; `submit_score` has no helper field). `loadTable(preset?)` lazy-loads that preset's table (default: the solo preset; multiplayer passes the room's preset) and builds its advisor with that preset's rules; `useAdvice` reads the board preset's slot.
 - `multiplayerStore.ts` — read-only model of server state + thin RPC wrappers + Realtime subscription (see below).
 - `useAdvice.ts` / `useBoard.ts` — hooks bridging stores to UI.
 
