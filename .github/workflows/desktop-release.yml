@@ -39,9 +39,9 @@ jobs:
       # 메타데이터(latest.yml)와 차등 다운로드 맵(.blockmap)이 release/ 에 생성된다.
       # --publish never: 업로드는 아래 gh 스텝이 전담 — electron-builder 가 자체적으로 v${version}
       # 태그의 릴리스를 만들지 않게 한다(이 저장소 태그 규약은 tray-vX.Y.Z 라 충돌하기 때문).
-      # 데스크톱 런타임은 자립형(popup.html + vendor/*) — 루트 웹 빌드(../dist)는 불필요. 단 predist 훅이
-      # ../src/engine 을 vendor/yd-engine.js 로 번들하고 ../public/V*.bin 을 extraResources 로 동봉하므로
-      # 저장소 전체 체크아웃(actions/checkout 기본값)이 필요하다(#69).
+      # 데스크톱 런타임은 자립형(popup.html + vendor/*)이라 루트 웹 빌드(../dist)는 불필요. 단 beforePack 훅
+      # (scripts/before-pack.cjs, #72)이 ../src/engine 을 vendor/yd-engine.js 로 번들하고 ../public/V*.bin 을
+      # extraResources 로 동봉하므로 저장소 전체 체크아웃(actions/checkout 기본값)이 필요함(#69).
       - name: Build installer
         run: npm run dist -- --publish never
         env:
@@ -57,7 +57,7 @@ jobs:
           test -f release/latest.yml || { echo "::error::latest.yml 이 생성되지 않았습니다 — 자동 업데이트가 동작하지 않습니다"; exit 1; }
 
       # 헬퍼(#69): 엔진 번들(app.asar 안)과 가치 테이블(resources/public — extraResources)이 실제로 패키지됐는지 확인.
-      # electron-builder 는 누락된 files/extraResources 소스를 경고만 하므로 여기서 실패시킨다.
+      # electron-builder 는 없는 files/extraResources 소스를 경고 없이 건너뜀. beforePack 훅이 먼저 막고, 여기서 결과물을 한 번 더 확인함.
       - name: Verify helper engine + value tables are packaged
         shell: bash
         run: |

@@ -24,7 +24,8 @@ npm run dist
 이름 고정). 실행하면 설치되고(시작 메뉴·바탕화면 바로가기 생성), 처음 실행 시 **부팅 자동 실행이 켜집니다**.
 메뉴에서 끄고 켤 수 있습니다.
 
-`npm run dist` 는 먼저 `predist`(= `build:engine`)로 헬퍼 엔진을 `vendor/yd-engine.js` 로 번들하고 `../public/V*.bin` 을
+electron-builder 의 `beforePack` 훅(`scripts/before-pack.cjs`)이 패키지 전에 `build:engine` 으로 헬퍼 엔진을 `vendor/yd-engine.js` 로
+새로 번들하고, `files`, `extraResources` 소스가 모두 있는지 확인함(`npm run dist` 든 `npx electron-builder --dir` 든 같음). `../public/V*.bin` 을
 동봉하므로 **저장소 전체**(루트 `src/`·`public/`)가 있어야 합니다 — `desktop/` 만 떼어서는 빌드되지 않습니다(루트 `npm install` 은
 불필요). 테이블은 **커밋된 파일**을 그대로 씀. 테이블을 만드는 소스가 그 뒤 바뀌었으면 `build:engine` 이 `public/V.meta.json` 과
 대조해 빌드를 멈춤(루트에서 `npm run build:table`, `npm run build:table:additional` 로 다시 만들어 메타와 함께 커밋).
