@@ -36,7 +36,7 @@ const STATUS_TEXT: Record<string, string> = {
 export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const settings = useGameStore((s) => s.settings);
   const setSettings = useGameStore((s) => s.setSettings);
-  const tableStatus = useGameStore((s) => s.tableStatus);
+  const tableStatus = useGameStore((s) => s.tables[s.rulePreset].status);
   const rulePreset = useGameStore((s) => s.rulePreset);
   const setRulePreset = useGameStore((s) => s.setRulePreset);
   const helperSupported = RULE_PRESETS[rulePreset].helperSupported;
