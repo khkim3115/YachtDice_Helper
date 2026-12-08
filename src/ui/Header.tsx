@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useAppStore } from '../store/appStore';
 import { useGameStore } from '../store/gameStore';
 import { LATEST_VERSION } from '../data/changelog';
+import { HUB_URL } from '../data/links';
 import { SettingsPanel } from './SettingsPanel';
 import { HelpPanel } from './HelpPanel';
 import { PatchNotesModal } from './PatchNotesModal';
@@ -75,6 +76,11 @@ export function Header({ title, subtitle, showHome, autoHelp, children }: Header
 
   return (
     <>
+      {/* 보드게임 모음으로 돌아가기(#81). 상단 바 위 한 줄이라 좁은 화면에서도 상단 바 폭을 늘리지 않음.
+          설치형 PWA 창에서는 CSS 로 숨김(앱 밖 주소라 브라우저로 열림). */}
+      <a className="hub-link" href={HUB_URL} title="보드게임 모음으로 돌아가기">
+        ← 보드게임 모음
+      </a>
       <div className="topbar">
         <div className="brand">
           <h1>{title}</h1>
