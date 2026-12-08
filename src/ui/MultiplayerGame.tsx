@@ -6,7 +6,7 @@ import { mpScreenFor, selectMySeat, useMultiplayerStore } from '../store/multipl
 import { useAdvice } from '../store/useAdvice';
 import { useBoard } from '../store/useBoard';
 import { Header } from './Header';
-import { DiceTray } from './DiceTray';
+import { TrayPanel } from './TrayPanel';
 import { Scorecard } from './Scorecard';
 import { HelperPanel } from './HelperPanel';
 import { ScorecardMini } from './ScorecardMini';
@@ -74,7 +74,7 @@ export function MultiplayerGame() {
   }
 
   return (
-    <div className="app">
+    <div className="app has-tray">
       <Header title="YACHT DICE" subtitle={`방 ${room.code}`}>
         <button className="ghost-btn lobby-leave" onClick={() => void onLeave()}>
           나가기
@@ -85,9 +85,7 @@ export function MultiplayerGame() {
 
       <div className="layout">
         <div className="left">
-          <div className="panel">
-            <DiceTray advice={advice} />
-          </div>
+          <TrayPanel advice={advice} />
           {board.helperEnabled && <HelperPanel advice={advice} />}
         </div>
         <div className="panel">

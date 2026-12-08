@@ -5,7 +5,7 @@ import { useAppStore } from '../store/appStore';
 import { useGameStore } from '../store/gameStore';
 import { useAdvice } from '../store/useAdvice';
 import { Header } from './Header';
-import { DiceTray } from './DiceTray';
+import { TrayPanel } from './TrayPanel';
 import { Scorecard } from './Scorecard';
 import { HelperPanel } from './HelperPanel';
 import { GameOver } from './GameOver';
@@ -41,7 +41,7 @@ export default function App() {
   }, [loadTable, helperSupported, rulePreset]);
 
   return (
-    <div className="app">
+    <div className="app has-tray">
       <Header title="YACHT DICE" subtitle="요트다이스" showHome autoHelp>
         <div className="score-pill">
           <span className="label">총점</span>
@@ -70,9 +70,7 @@ export default function App() {
 
       <div className="layout">
         <div className="left">
-          <div className="panel">
-            <DiceTray advice={advice} />
-          </div>
+          <TrayPanel advice={advice} />
           {helperEnabled && <HelperPanel advice={advice} />}
         </div>
         <div className="panel">

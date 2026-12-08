@@ -81,6 +81,8 @@ The static front end (GitHub Pages) holds **no game authority**. All multiplayer
 
 `vite.config.ts` configures `vite-plugin-pwa`. The Workbox `globPatterns` **includes `bin`** so `V.bin` is precached — the app (and helper) work fully offline after first load. Service worker registration is centralized in `src/ui/PwaStatus.tsx` (`registerType: 'prompt'`, manual register); `InstallButton.tsx` handles `beforeinstallprompt`. The SW is off in `dev` — verify install/offline with `npm run build && npm run preview`.
 
+**Mobile layout (#98):** at ≤820px the dice tray (`src/ui/TrayPanel.tsx`) is fixed to the bottom and publishes its height as `--tray-h` (the `.app.has-tray` bottom padding, chat FAB and toasts are offset by it); at ≤640px the header becomes two rows and help / patch notes / feedback / install move into the `⋯` menu (`HeaderMoreMenu.tsx`, install prompt state shared via `installPrompt.ts`). The wrappers are `display: contents` on desktop, so wide layouts are unchanged. Every `:hover` rule in `src/index.css` must sit inside `@media (hover: hover)`, and `THEME_COLORS` (`src/lib/themeColor.ts`) must match the `index.html` first-paint script and `--bg-1`; `src/ui/mobile.test.ts` enforces both.
+
 Personal average-score stats live in `localStorage['yd_avg_stats']` / `['yd_avg_include']` (per mode·rule-preset bucket + the "include in average" default toggle); the pure aggregation logic is `src/core/averageStats.ts` (unit-test target) with the localStorage bridge in `src/store/averageStorage.ts` — the desktop tray app reimplements the same rules inline in `desktop/popup.html` (same keys, no shared code).
 
 ## Deployment

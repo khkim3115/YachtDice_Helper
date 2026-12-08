@@ -11,6 +11,7 @@ import { PatchNotesModal } from './PatchNotesModal';
 import { FeedbackModal } from './FeedbackModal';
 import { InstallButton } from './InstallButton';
 import { MiniLauncherButton } from './MiniLauncherButton';
+import { HeaderMoreMenu } from './HeaderMoreMenu';
 
 // 패치노트 자동 노출은 페이지 로드당 1회만 평가(화면 전환에 따른 Header 재마운트에도 중복 방지).
 let patchNotesAutoChecked = false;
@@ -92,7 +93,8 @@ export function Header({ title, subtitle, showHome, autoHelp, children }: Header
               🏠
             </button>
           )}
-          {children}
+          {/* 화면별 요소. 데스크톱은 그대로 한 줄, 좁은 화면(640px 이하)은 둘째 줄(#98) */}
+          {children && <div className="topbar-children">{children}</div>}
           <button
             className="theme-btn"
             onClick={toggleTheme}
@@ -101,28 +103,37 @@ export function Header({ title, subtitle, showHome, autoHelp, children }: Header
           >
             {theme === 'dark' ? '☀️' : '🌙'}
           </button>
-          <button className="help-btn" onClick={() => setHelpOpen(true)} aria-label="도움말">
-            ❓
-          </button>
-          <button
-            className="help-btn pn-btn"
-            onClick={openPatchNotes}
-            aria-label={hasUnseen ? '패치노트 (새 소식)' : '패치노트'}
-            title="패치노트"
-          >
-            📋
-            {hasUnseen && <span className="pn-dot" aria-hidden="true" />}
-          </button>
-          <button
-            className="help-btn"
-            onClick={() => setFeedbackOpen(true)}
-            aria-label="피드백 보내기"
-            title="피드백 보내기"
-          >
-            💬
-          </button>
-          <MiniLauncherButton />
-          <InstallButton />
+          {/* 좁은 화면에서는 숨기고 '⋯' 더보기 메뉴로(#98) */}
+          <div className="hdr-extra">
+            <button className="help-btn" onClick={() => setHelpOpen(true)} aria-label="도움말">
+              ❓
+            </button>
+            <button
+              className="help-btn pn-btn"
+              onClick={openPatchNotes}
+              aria-label={hasUnseen ? '패치노트 (새 소식)' : '패치노트'}
+              title="패치노트"
+            >
+              📋
+              {hasUnseen && <span className="pn-dot" aria-hidden="true" />}
+            </button>
+            <button
+              className="help-btn"
+              onClick={() => setFeedbackOpen(true)}
+              aria-label="피드백 보내기"
+              title="피드백 보내기"
+            >
+              💬
+            </button>
+            <MiniLauncherButton />
+            <InstallButton />
+          </div>
+          <HeaderMoreMenu
+            hasUnseen={hasUnseen}
+            onHelp={() => setHelpOpen(true)}
+            onPatchNotes={openPatchNotes}
+            onFeedback={() => setFeedbackOpen(true)}
+          />
           <button className="gear" onClick={() => setSettingsOpen(true)} aria-label="설정">
             ⚙️
           </button>

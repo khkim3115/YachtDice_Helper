@@ -18,6 +18,7 @@ import { isFiveOfAKind, scoreDice } from '../core/scoring';
 import type { Advisor } from '../engine/advisor';
 import { createAdvisor } from '../engine/advisor';
 import { loadValueTable } from '../engine/valueTable';
+import { applyThemeColor } from '../lib/themeColor';
 import type { AvgMode, AvgStats } from '../core/averageStats';
 import {
   bucketKey, meetsPartialFloor, recordCompleted, recordPartial, resetBucket, reverseRecord,
@@ -127,6 +128,7 @@ function getInitialTheme(): ThemeMode {
 
 function applyTheme(mode: ThemeMode) {
   document.documentElement.dataset.theme = mode;
+  applyThemeColor(mode); // 상태바 색도 테마에 맞춤(#98)
   try {
     localStorage.setItem('yd_theme', mode);
   } catch {
