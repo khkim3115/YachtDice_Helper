@@ -158,7 +158,9 @@
       .cat.kib { border-style: dashed; border-color: var(--hold); }
       .kib-tag { position: absolute; top: -6px; right: 3px; max-width: 72px; padding: 0 3px; border: 1px solid var(--hold); border-radius: 3px; background: var(--bg); color: var(--txt); font-size: 8px; line-height: 10px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
       /* 재촉(#85): 받은 재촉을 잠깐 '뿅' */
-      .nudge-pop { position: fixed; left: 50%; top: 28%; z-index: 30; transform: translateX(-50%); padding: 7px 14px; border: 1px solid var(--hold); border-radius: 999px; background: var(--panel3); color: var(--emph); font-size: 13px; font-weight: 700; white-space: nowrap; pointer-events: none; }
+      .nudge-pop { position: fixed; left: 50%; top: 28%; z-index: 30; transform: translateX(-50%); padding: 7px 14px; border: 1px solid var(--hold); border-radius: 14px; background: var(--panel3); color: var(--emph); font-size: 13px; font-weight: 700; pointer-events: none;
+        /* 재촉 문구(#96)가 길어도 창 안에서 줄바꿈: 한글은 띄어쓰기 단위, 띄어쓰기 없는 긴 이름은 어디서든 */
+        width: max-content; max-width: calc(100vw - 20px); text-align: center; word-break: keep-all; overflow-wrap: anywhere; }
       .nudge-pop.pop { animation: nudge-pop 1.8s ease-out forwards; }
       @keyframes nudge-pop {
         0% { opacity: 0; transform: translateX(-50%) scale(0.6); }
@@ -208,6 +210,10 @@
       .mp-code-copy { margin-left: 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel2); color: var(--txt); padding: 2px 7px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit; vertical-align: middle; }
       .mp-code-copy:hover { background: var(--panel3); }
       .mp-players { display: flex; flex-direction: column; gap: 4px; }
+      /* 내 재촉 문구(#96): 라벨 + 입력 한 줄 */
+      .mp-nudge-row { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--mut); }
+      .mp-nudge-row span { flex: none; }
+      .mp-nudge-row input { flex: 1 1 auto; min-width: 0; }
       .mp-tag { font-size: 8px; color: var(--mut); border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; }
       /* 대기실 이름(#77): 이름만 말줄임, '방장', '나' 태그는 항상 보임 */
       .mp-players .mp-prow .pn { display: flex; align-items: center; gap: 3px; }
@@ -360,6 +366,7 @@
           <div class="mp-code-row">방 코드 <b id="mp-code-show"></b><button class="mp-code-copy" id="mp-code-copy" tabindex="-1">복사</button></div>
           <div class="mp-rule-line" id="mp-rule-line"></div>
           <div class="mp-rule-line" id="mp-opt-line"></div>
+          <label class="mp-nudge-row" id="mp-nudge-row"><span>재촉 문구</span><input class="lb-input" id="mp-nudge-text" maxlength="20" placeholder="빨리! (비우면 이 문구)" title="재촉할 때 보낼 문구 (20자까지, 기기에 저장)" autocomplete="off" tabindex="-1"></label>
           <div class="mp-players" id="mp-players"></div>
           <button class="lb-btn" id="mp-start" tabindex="-1">게임 시작</button>
           <button class="new" id="mp-room-leave" tabindex="-1">방 나가기</button>
@@ -1342,6 +1349,16 @@
         mpChannel.send({ type: 'broadcast', event: 'kibitz_hold',
           payload: { userId: mpUserId, displayName: me.displayName, seat: mpRoom.currentSeat, round: mpRoom.round, roll: mpRoom.rollsUsed || 0, held, ts: Date.now() } });
       }
+      // 재촉 문구(#96): 웹 src/lib/nudge.ts 와 같은 규칙. 제어 문자, 연속 공백 정리, 20자까지(이모지도 한 글자), 비면 '빨리!'.
+      // 보내는 쪽, 받는 쪽 모두 정리하고, 문구가 없는 구버전 재촉은 '빨리!'. 문구는 기기에 저장(yd_nudge_text, 웹과 같은 키).
+      const NUDGE_DEFAULT_TEXT = '빨리!', NUDGE_TEXT_MAX = 20, NUDGE_TEXT_KEY = 'yd_nudge_text';
+      function sanitizeNudgeText(raw) {
+        if (typeof raw !== 'string') return NUDGE_DEFAULT_TEXT;
+        const s = raw.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+        if (!s) return NUDGE_DEFAULT_TEXT;
+        return Array.from(s).slice(0, NUDGE_TEXT_MAX).join('').trim();
+      }
+      function loadNudgeText() { try { return localStorage.getItem(NUDGE_TEXT_KEY) || ''; } catch (_) { return ''; } }
       function onNudge(n) {
         if (!mpRoom || !mpRoom.nudgeAllowed || mpRoom.status !== 'playing' || !n || typeof n !== 'object') return;
         const sender = mpMember(n.userId);
@@ -1351,7 +1368,7 @@
         if (last !== undefined && now - last < NUDGE_COOLDOWN_MS) return;
         mpNudgeLastFrom.set(sender.userId, now);
         const pop = document.getElementById('nudge-pop');
-        pop.textContent = '⏰ ' + sender.displayName + ': 빨리!';
+        pop.textContent = '⏰ ' + sender.displayName + ': ' + sanitizeNudgeText(n.text); // 보낸 사람 문구(#96)
         pop.classList.remove('hidden', 'pop');
         void pop.offsetWidth; // 애니메이션 다시 시작
         pop.classList.add('pop');
@@ -1365,7 +1382,8 @@
         const now = Date.now();
         if (!me || now < mpNudgeReadyAt) return false;
         mpNudgeReadyAt = now + NUDGE_COOLDOWN_MS;
-        mpChannel.send({ type: 'broadcast', event: 'nudge', payload: { userId: mpUserId, displayName: me.displayName, toSeat: mpRoom.currentSeat, ts: now } });
+        mpChannel.send({ type: 'broadcast', event: 'nudge',
+          payload: { userId: mpUserId, displayName: me.displayName, toSeat: mpRoom.currentSeat, text: sanitizeNudgeText(loadNudgeText()), ts: now } }); // 내 문구(#96)
         renderMpGame();
         setTimeout(() => { if (currentScreenName() === 'mp-game') renderMpGame(); }, NUDGE_COOLDOWN_MS + 20); // 쿨다운 끝나면 버튼 다시 켬
         return true;
@@ -1540,6 +1558,12 @@
         if (ruleLine) ruleLine.textContent = RULE_KO[mpRoom.rulePreset] + ' · 헬퍼 ' + (mpRoom.helperAllowed ? '허용' : '비허용'); // 웹 Lobby 와 동일
         const optLine = document.getElementById('mp-opt-line'); // 훈수(#84), 재촉(#85) — 웹 Lobby 와 같은 문구
         if (optLine) optLine.textContent = '훈수 ' + (mpRoom.kibitzAllowed ? '허용' : '비허용') + ', 재촉 ' + (mpRoom.nudgeAllowed ? '허용' : '비허용');
+        // 내 재촉 문구(#96): 재촉 허용 방에서만. 입력 중이 아니면 저장값으로 채움
+        const nudgeIn = document.getElementById('mp-nudge-text');
+        if (nudgeIn) {
+          document.getElementById('mp-nudge-row').classList.toggle('hidden', !mpRoom.nudgeAllowed);
+          if (document.activeElement !== nudgeIn) nudgeIn.value = loadNudgeText();
+        }
         document.getElementById('mp-players').innerHTML = mpPlayers
           .map((p) => {
             const host = p.isHost ? ' <span class="mp-tag">방장</span>' : '';
@@ -2045,6 +2069,10 @@
       syncMpHelperChip();
       syncMpSocialChips();
       document.getElementById('mp-join').onclick = mpJoin;
+      // 내 재촉 문구(#96): 입력한 그대로 기기에 저장(보낼 때 정리)
+      document.getElementById('mp-nudge-text').oninput = (e) => {
+        try { localStorage.setItem(NUDGE_TEXT_KEY, e.currentTarget.value); } catch (_) {}
+      };
       document.getElementById('mp-start').onclick = mpStart;
       // 내 차례엔 굴리기, 상대 차례(재촉 허용 방)엔 재촉(#85)
       document.getElementById('mp-roll').onclick = () => (mpOtherTurn() ? mpSendNudge() : mpRoll());

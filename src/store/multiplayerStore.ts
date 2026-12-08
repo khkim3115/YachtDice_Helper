@@ -13,6 +13,7 @@ import { loadStats, saveStats, loadIncludeDefault } from './averageStorage';
 import { appendCapped, sanitizeChatText } from '../lib/chat';
 import type { ChatMessage } from '../lib/chat';
 import { createHeldSync } from '../lib/heldSync';
+import { loadNudgeText, sanitizeNudgeText } from '../lib/nudge';
 
 export type RoomStatus = 'lobby' | 'playing' | 'finished' | 'abandoned';
 
@@ -58,6 +59,8 @@ export interface KibitzHoldMark {
 export interface NudgeShown {
   key: number;
   displayName: string;
+  /** 보낸 사람이 정한 문구(#96, 정리됨). 문구가 없는 구버전 재촉은 '빨리!'. */
+  text: string;
 }
 
 export interface MpPlayer {
@@ -225,7 +228,9 @@ function receiveNudge(get: () => MpState, set: (p: Partial<MpState>) => void, pa
   const last = nudgeLastFrom.get(sender.userId);
   if (last !== undefined && now - last < NUDGE_COOLDOWN_MS) return;
   nudgeLastFrom.set(sender.userId, now);
-  set({ lastNudge: { key: (get().lastNudge?.key ?? 0) + 1, displayName: sender.displayName } });
+  // 문구는 받는 쪽에서도 다시 정리(#96). 문구가 없는 구버전 재촉은 '빨리!'
+  const text = sanitizeNudgeText((payload as { text?: unknown }).text);
+  set({ lastNudge: { key: (get().lastNudge?.key ?? 0) + 1, displayName: sender.displayName, text } });
 }
 
 // 결과 스냅샷(#83): 방이 끝난 상태인 동안에만 최신 방, 플레이어로 갱신. 방이 대기실로 돌아가면 마지막 값이 남음.
@@ -342,7 +347,8 @@ export const useMultiplayerStore = create<MpState>((set, get) => ({
     const now = Date.now();
     if (now < nudgeReadyAt) return false;
     set({ nudgeReadyAt: now + NUDGE_COOLDOWN_MS });
-    const payload = { userId: myUserId, displayName: me.displayName, toSeat: room.currentSeat, ts: now };
+    // 내가 정한 문구(#96, 기기에 저장). 정하지 않았으면 '빨리!'
+    const payload = { userId: myUserId, displayName: me.displayName, toSeat: room.currentSeat, text: sanitizeNudgeText(loadNudgeText()), ts: now };
     void channel.send({ type: 'broadcast', event: 'nudge', payload });
     return true;
   },

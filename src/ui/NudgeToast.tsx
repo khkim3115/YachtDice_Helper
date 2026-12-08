@@ -15,7 +15,7 @@ export function NudgeToast() {
   if (!shown) return null;
   return (
     <div className="nudge-toast" role="status" key={shown.key}>
-      ⏰ {shown.displayName}: 빨리!
+      ⏰ {shown.displayName}: {shown.text}
     </div>
   );
 }
