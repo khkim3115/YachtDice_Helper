@@ -1237,3 +1237,105 @@ window.__ydTest.mpreentry = async () => {
   showScreen('mp-lobby');
   return list;
 };
+
+// ── 단계 mplong: 긴 닉네임 헤더 넘침(#77), 평균 집계 체크박스 무채색(#76) (270×380, 사이드바 열면 410) ──
+window.__ydTest.mplong = async () => {
+  const { $, collector, fits, sizeOf } = window.__ydT;
+  const { list, check } = collector();
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const savedRpc = rpc;
+  rpc = async () => null; // 네트워크 없음
+  // 헤더 버튼이 모두 창 안에 있고 그 자리를 누르면 그 버튼이 눌리는지(넘친 버튼, 패널 아래 깔림 방지)
+  const btnsInView = () => [...document.querySelectorAll('#mp-game .top-btns button')].every((b) => {
+    const r = b.getBoundingClientRect();
+    return r.width > 0 && r.left >= 0 && r.right <= innerWidth + 0.5 && b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  });
+  const topH = () => Math.round($('#mp-game .top').getBoundingClientRect().height);
+  function setup(opName, room) {
+    mpUserId = 'u-me';
+    mpPlayers = [
+      { id: 'p0', userId: 'u-me', seat: 0, displayName: '나', isHost: true, connected: true, scorecard: { scores: {} } },
+      { id: 'p1', userId: 'u-op', seat: 1, displayName: opName, isHost: false, connected: true, scorecard: { scores: { ones: 3 } } },
+    ];
+    recomputeMySeat();
+    mpRoom = Object.assign({ id: 'g1', code: 'LONG01', status: 'playing', helperAllowed: false, rulePreset: 'default', maxPlayers: 4, hostId: 'u-me',
+      currentSeat: 1, round: 3, dice: [2, 3, 3, 5, 6], held: [false, false, false, false, false], rollsUsed: 1, winnerSeat: null, isTie: false,
+      kibitzAllowed: true, nudgeAllowed: true }, room || {});
+    showScreen('mp-game');
+    renderMpGame();
+  }
+
+  // 공용 fits() 는 세로만 봄 → 가로 넘침도 따로 봄
+  const noHScroll = () => document.scrollingElement.scrollWidth <= document.scrollingElement.clientWidth;
+  // 앞 단계에서 열린 사이드바가 남아 있으면 창이 410 이라 닫고 시작
+  if (mpSideOpen) { setSide(false); await wait(350); }
+  // 기준: 내 차례('내 차례') 헤더 높이
+  setup('상대', { currentSeat: 0 });
+  await wait(30);
+  check('(전제) 사이드바 닫힘, 창 270', !mpSideOpen && innerWidth <= 280, innerWidth);
+  const baseH = topH();
+  const NAMES = [['라틴 24자', 'SuperLongNicknameNoSpace'], ['W 24자', 'W'.repeat(24)], ['한글 24자', '가나다라마바사아자차카타파하가나다라마바사아자차']];
+  for (const [label, nm] of NAMES) {
+    setup(nm);
+    await wait(30);
+    check(`${label}: 상대 차례 스크롤 없음`, fits() && noHScroll(), sizeOf() + ' / ' + document.scrollingElement.scrollWidth);
+    check(`${label}: 헤더 버튼 5개 창 안, 누를 수 있음`, btnsInView());
+    check(`${label}: 헤더 높이 유지`, topH() === baseH, topH() + ' vs ' + baseH);
+    check(`${label}: ' 차례' 유지, 전체 문구는 title`, $('#mp-turn-label').textContent === nm + ' 차례' && $('#mp-turn-label').title === nm + ' 차례', $('#mp-turn-label').title);
+  }
+  // 요트의 달인 문구는 자르지 않음(+100 이 보여야 함)
+  setup('상대', { rulePreset: 'additional', currentSeat: 0, dice: [6, 6, 6, 6, 6] });
+  mpPlayers[0].scorecard = { scores: { yacht: 50 } };
+  renderMpGame();
+  await wait(30);
+  const tl = $('#mp-turn-label');
+  const cut = [...tl.querySelectorAll('*')].concat(tl).some((e) => e.scrollWidth > e.clientWidth + 1);
+  check('요트의 달인 문구 잘리지 않음', tl.textContent.includes('+100') && !cut, tl.textContent);
+  check('요트의 달인: 스크롤 없음, 버튼 창 안', fits() && noHScroll() && btnsInView(), sizeOf());
+
+  // 대기실: 내 이름이 길어도 '방장', '나' 태그 표시
+  setup('상대');
+  mpPlayers[0].displayName = 'W'.repeat(24);
+  mpRoom.status = 'lobby'; mpRoom.currentSeat = null;
+  showScreen('mp-lobby');
+  renderLobby();
+  await wait(30);
+  const myRow = $('#mp-players .mp-prow');
+  const tags = myRow ? [...myRow.querySelectorAll('.mp-tag')] : [];
+  const pn = myRow && myRow.querySelector('.pn');
+  check('대기실: 긴 이름이어도 방장, 나 태그가 보임', tags.length === 2 && tags.every((t) => {
+    const r = t.getBoundingClientRect();
+    return r.width > 0 && r.right <= pn.getBoundingClientRect().right + 0.5;
+  }), tags.map((t) => Math.round(t.getBoundingClientRect().right)).join() + ' / ' + (pn && Math.round(pn.getBoundingClientRect().right)));
+  check('대기실: 전체 이름은 title', !!myRow && !!myRow.querySelector('[title="' + 'W'.repeat(24) + '"]'));
+  check('대기실: 스크롤 없음', fits() && noHScroll(), sizeOf());
+
+  // 사이드바(410px)에서 긴 이름 상대 상세. 숨은 창은 줄인 폭이 늦게 반영돼서 맨 뒤에 둠.
+  const LONG = 'W'.repeat(24);
+  setup(LONG);
+  setSide(true, 'players');
+  setSideSeat(1);
+  await wait(350);
+  check('(전제) 사이드바 열림, 창 410', innerWidth >= 400, innerWidth);
+  check('사이드바: 스크롤 없음', fits() && noHScroll(), sizeOf() + ' / ' + document.scrollingElement.scrollWidth);
+  check('사이드바: 헤더 버튼 5개 창 안, 누를 수 있음', btnsInView());
+  const dh = $('.mp-dhead');
+  check('사이드바 상세 제목: 말줄임, 전체 이름은 title', !!dh && getComputedStyle(dh).textOverflow === 'ellipsis' && dh.title === LONG + ' 상세', dh && dh.title);
+  setSide(false);
+
+  // #76: 솔로 결과창 '평균 집계' 체크박스는 테마 강조색(무채색), 다크 테마면 다크 컨트롤
+  const root = document.documentElement;
+  const savedTheme = root.dataset.theme;
+  const cs = () => getComputedStyle($('#avg-include'));
+  root.dataset.theme = 'dark';
+  check('체크박스 다크: 강조색 #d7d7de, 다크 컨트롤', cs().accentColor === 'rgb(215, 215, 222)' && cs().colorScheme === 'dark', cs().accentColor + ' / ' + cs().colorScheme);
+  root.dataset.theme = 'light';
+  check('체크박스 라이트: 강조색 #18181b, 라이트 컨트롤', cs().accentColor === 'rgb(24, 24, 27)' && cs().colorScheme === 'light', cs().accentColor + ' / ' + cs().colorScheme);
+  root.dataset.theme = savedTheme;
+
+  // 정리
+  rpc = savedRpc;
+  mpRoom = null; mpPlayers = []; mySeat = null; mpUserId = null;
+  showScreen('mp-lobby');
+  return list;
+};

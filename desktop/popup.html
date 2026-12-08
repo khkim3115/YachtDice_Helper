@@ -175,7 +175,7 @@
       .again:hover { background: var(--panel3); }
 
       /* ── 리더보드 ── */
-      .top-btns { display: flex; align-items: center; gap: 2px; }
+      .top-btns { display: flex; align-items: center; gap: 2px; flex: none; } /* 긴 차례 문구에 밀려 줄지 않음(#77) */
       .lb-reg { margin: 12px auto 0; display: flex; flex-direction: column; gap: 5px; width: 152px; }
       .lb-input { background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; color: var(--txt); padding: 5px 7px; font-size: 11px; font-family: inherit; outline: none; text-align: center; }
       .lb-input:focus { border-color: var(--hold); }
@@ -205,9 +205,18 @@
       .mp-code-copy:hover { background: var(--panel3); }
       .mp-players { display: flex; flex-direction: column; gap: 4px; }
       .mp-tag { font-size: 8px; color: var(--mut); border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; }
+      /* 대기실 이름(#77): 이름만 말줄임, '방장', '나' 태그는 항상 보임 */
+      .mp-players .mp-prow .pn { display: flex; align-items: center; gap: 3px; }
+      .mp-players .pnn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+      .mp-players .mp-tag { flex: none; }
       .mp-hint { font-size: 9px; color: var(--mut); }
       #mp-game { display: flex; gap: 6px; height: 100vh; padding: 7px 8px 8px; }
       .mp-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+      /* 멀티 차례 표시(#77): 이름만 말줄임하고 ' 차례' 는 항상 보임, 전체 문구는 title. 요트의 달인 문구는 두 줄까지 */
+      #mp-turn-label { display: flex; flex: 1 1 auto; min-width: 0; white-space: nowrap; margin-right: 6px; }
+      #mp-turn-label .tn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+      #mp-turn-label .tt { flex: none; white-space: pre; }
+      #mp-turn-label .tn.wrap { white-space: normal; }
       .mp-side { flex: 0 0 130px; border-left: 1px solid var(--line); padding-left: 6px; display: flex; flex-direction: column; gap: 5px; overflow: hidden; }
       /* 사이드바 탭(#89): 플레이어 / 채팅 */
       .mp-tabs { display: flex; gap: 3px; flex: none; }
@@ -225,6 +234,7 @@
       /* 선택 플레이어 상세(2열 그리드) */
       .mp-side-detail { margin-top: 5px; border-top: 1px solid var(--line); padding-top: 5px; }
       .mp-dhead { margin-bottom: 3px; }
+      .mp-side .mp-dhead { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* 긴 이름 말줄임(#77) */
       .mp-dgrid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 6px; }
       .mp-dcell { display: flex; justify-content: space-between; align-items: baseline; gap: 3px; font-size: 9.5px; padding: 1.5px 0; }
       .mp-dcell .dnm { color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -263,6 +273,9 @@
 
       .avg-line { font-size: 12px; color: var(--mut); margin: 6px 0; }
       .avg-inc { font-size: 12px; color: var(--mut); display: flex; gap: 6px; align-items: center; justify-content: center; }
+      /* 평균 집계 체크박스(#76): 기본 파랑 대신 테마 강조색(무채색), 다크 테마면 다크 컨트롤 */
+      .avg-inc input { accent-color: var(--emph); color-scheme: dark; }
+      :root[data-theme='light'] .avg-inc input { color-scheme: light; }
 
       /* ── 헬퍼(최적 EV, #69) — 무채색만. 추천 보관 = 주사위 밑줄, 추천 기록 칸 = 진한 테두리, 요약 1줄 ── */
       .die.rec::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: 3px; height: 2px; border-radius: 1px; background: var(--emph); }
@@ -1489,7 +1502,8 @@
           .map((p) => {
             const host = p.isHost ? ' <span class="mp-tag">방장</span>' : '';
             const me = p.userId === mpUserId ? ' <span class="mp-tag">나</span>' : '';
-            return `<div class="mp-prow"><span class="pn">${escapeHtml(p.displayName)}${host}${me}</span>` +
+            const nm = escapeHtml(p.displayName);
+            return `<div class="mp-prow"><span class="pn"><span class="pnn" title="${nm}">${nm}</span>${host}${me}</span>` +
               `<span class="ps">${p.connected ? '' : '·'}</span></div>`;
           })
           .join('');
@@ -1511,11 +1525,15 @@
 
         const active = mpPlayers.find((p) => p.seat === room.currentSeat);
         const mpm = mpMasterActive();
-        document.getElementById('mp-turn-label').textContent = mpm
-          ? '🎯 요트의 달인! 빈 칸 +100'
-          : myTurn
-            ? '내 차례'
-            : (active ? active.displayName : '상대') + ' 차례';
+        // 차례 표시(#77): 이름만 말줄임(.tn), ' 차례'(.tt)는 항상 보임, 전체 문구는 title
+        const turnEl = document.getElementById('mp-turn-label');
+        if (mpm) { turnEl.innerHTML = '<span class="tn wrap">🎯 요트의 달인! 빈 칸 +100</span>'; turnEl.title = ''; }
+        else if (myTurn) { turnEl.innerHTML = '<span class="tn">내 차례</span>'; turnEl.title = ''; }
+        else {
+          const nm = active ? active.displayName : '상대';
+          turnEl.innerHTML = `<span class="tn">${escapeHtml(nm)}</span><span class="tt"> 차례</span>`;
+          turnEl.title = nm + ' 차례';
+        }
 
         const dEl = document.getElementById('mp-dice');
         dEl.innerHTML = '';
@@ -1660,7 +1678,7 @@
         const up = UPPER_SRV.reduce((a, c) => a + (sc[c] || 0), 0);
         const total = scorecardTotal(p.scorecard);
         return `<div class="mp-side-detail">` +
-          `<div class="ph mp-dhead">${escapeHtml(p.displayName)} 상세</div>` +
+          `<div class="ph mp-dhead" title="${escapeHtml(p.displayName)} 상세">${escapeHtml(p.displayName)} 상세</div>` +
           `<div class="mp-dgrid">${grid}</div>` +
           `<div class="mp-dsum"><span>상단 ${up}/63${up >= 63 ? ' ✓' : ''}</span>` +
           `<span>합 ${total}</span></div></div>`;
