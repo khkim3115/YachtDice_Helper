@@ -167,6 +167,30 @@ window.__ydTest.solo = async () => {
   HELPER_TABLE.additional.url = savedUrl;
   helperTables.additional = { status: 'idle', advisor: null, promise: null };
 
+  // 12) 테이블 점검 값(#72): 번들의 TABLE_SANITY 하나만 쓰고, 읽은 테이블과 안 맞으면 오류
+  const TS = window.YDEngine && YDEngine.TABLE_SANITY;
+  check('번들 TABLE_SANITY: 프리셋 2개 기준값, 추천 1건', !!TS && ['default', 'additional'].every((p) => TS[p] && Number.isInteger(TS[p].index) && typeof TS[p].value === 'number' && TS[p].probe && Array.isArray(TS[p].probe.dice) && typeof TS[p].probe.efs === 'number'), JSON.stringify(TS));
+  check('popup 에 기준값 따로 없음', !('sanity' in HELPER_TABLE.default) && !('sanity' in HELPER_TABLE.additional));
+  if (TS) {
+    const savedValue = TS.additional.value;
+    TS.additional.value = savedValue + 1;
+    helperTables.additional = { status: 'idle', advisor: null, promise: null };
+    await helperLoad('additional');
+    check('기준값과 다른 테이블이면 error', helperTables.additional.status === 'error', helperTables.additional.status);
+    TS.additional.value = savedValue;
+    helperTables.additional = { status: 'idle', advisor: null, promise: null };
+    await helperLoad('additional');
+    check('기준값을 되돌리면 ready', helperTables.additional.status === 'ready', helperTables.additional.status);
+    // 추천 1건이 번들 기대값과 같음(main.js YD_SMOKE 와 같은 계산)
+    for (const p of ['default', 'additional']) {
+      await helperLoad(p);
+      const pr = TS[p].probe;
+      const a = helperTables[p].advisor;
+      const efs = a ? a.advise(pr.card, pr.dice, pr.rerolls).expectedFinalScore : null;
+      check(`${p} 추천 1건 기대값 = TABLE_SANITY.probe.efs`, efs !== null && Math.abs(efs - pr.efs) < 0.01, efs);
+    }
+  }
+
   // 정리
   setHelper(false);
   setSoloPreset('default');

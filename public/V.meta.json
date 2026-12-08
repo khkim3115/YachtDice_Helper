@@ -1,0 +1,33 @@
+{
+  "note": "scripts/table-meta.cjs 가 npm run build:table(:additional) 때 기록함. 직접 고치지 않음",
+  "tables": {
+    "default": {
+      "file": "V.bin",
+      "bytes": 1048576,
+      "sha256": "c9d55f3a15b785382686f2c87ad24048e27d5e082006c58f4710c63c5066e1f7",
+      "inputs": {
+        "src/core/dice.ts": "393f932dedeab7864cf5ad2481b584abf39010513c531bea6f1ae97417b779c5",
+        "src/core/rules.ts": "3891ee228eb2b2d97c767e8859edd66e820838fe229774698c8a5b45606d2c40",
+        "src/core/scoring.ts": "96dd600f0c88f252595ea656802454c64a793e1a669d2e98b69dced33c6f906f",
+        "src/core/stateIndex.ts": "537f883c85b272f4dd88b2e19146af5ad123150c90db54a3c2bf5baf10fd2668",
+        "src/engine/optimalLeaf.ts": "94f8c0132d7e52c9c2585ace03cd09d2578beb9600f2e0f2631654f00d26fe22",
+        "src/engine/withinTurnDP.ts": "017cd635444c9f983e0e0087f0c75f2d8859df50d6b779e8c9ad4c8610e87d5f",
+        "src/precompute/buildValueTable.ts": "fb457d86c6a371a42fe82005af79490e25fcd5e3b64653db60bdfe857fec6233"
+      }
+    },
+    "additional": {
+      "file": "V.additional.bin",
+      "bytes": 4194304,
+      "sha256": "ab499ca96f019f0c9c59ba45f17ee5f4c89c0608ee4e62682bf9b00932e81e29",
+      "inputs": {
+        "src/core/dice.ts": "393f932dedeab7864cf5ad2481b584abf39010513c531bea6f1ae97417b779c5",
+        "src/core/rules.ts": "3891ee228eb2b2d97c767e8859edd66e820838fe229774698c8a5b45606d2c40",
+        "src/core/scoring.ts": "96dd600f0c88f252595ea656802454c64a793e1a669d2e98b69dced33c6f906f",
+        "src/core/stateIndex.ts": "537f883c85b272f4dd88b2e19146af5ad123150c90db54a3c2bf5baf10fd2668",
+        "src/engine/optimalLeaf.ts": "94f8c0132d7e52c9c2585ace03cd09d2578beb9600f2e0f2631654f00d26fe22",
+        "src/engine/withinTurnDP.ts": "017cd635444c9f983e0e0087f0c75f2d8859df50d6b779e8c9ad4c8610e87d5f",
+        "src/precompute/buildValueTable.ts": "fb457d86c6a371a42fe82005af79490e25fcd5e3b64653db60bdfe857fec6233"
+      }
+    }
+  }
+}

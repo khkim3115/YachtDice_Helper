@@ -193,10 +193,13 @@ function createWindow() {
         const helperRaw = destroyed ? 'DESTROYED' : await js(`(async () => {
           const r = { engine: typeof YDEngine === 'object' };
           for (const p of ['default', 'additional']) { await helperLoad(p); r[p] = helperTables[p].status; }
-          const efs = (p, card, dice, n) => { const a = helperTables[p].advisor; return a ? Math.round(a.advise(card, dice, n).expectedFinalScore * 100) / 100 : null; };
-          r.defaultEfs = efs('default', { scores: {}, masterCells: [] }, [1, 2, 3, 4, 6], 2);
-          r.additionalEfs = efs('additional', { scores: { yacht: 50, fourKind: 24 }, masterCells: ['sixes'] }, [2, 3, 4, 5, 5], 1);
-          r.ok = r.engine && r.default === 'ready' && r.additional === 'ready' && r.defaultEfs === 188.93 && r.additionalEfs === 357.11;
+          // 추천 1건과 기대값은 번들의 TABLE_SANITY.probe(build-engine 의 KNOWN, #72)를 씀
+          const S = YDEngine.TABLE_SANITY;
+          const efs = (p) => { const a = helperTables[p].advisor, pr = S[p].probe; return a ? Math.round(a.advise(pr.card, pr.dice, pr.rerolls).expectedFinalScore * 100) / 100 : null; };
+          const near = (p, v) => v !== null && Math.abs(v - S[p].probe.efs) < 0.01;
+          r.defaultEfs = efs('default');
+          r.additionalEfs = efs('additional');
+          r.ok = r.engine && r.default === 'ready' && r.additional === 'ready' && near('default', r.defaultEfs) && near('additional', r.additionalEfs);
           return JSON.stringify(r);
         })()`);
         let helperResult;
