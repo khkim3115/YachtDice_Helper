@@ -1339,3 +1339,125 @@ window.__ydTest.mplong = async () => {
   showScreen('mp-lobby');
   return list;
 };
+
+// ── 단계 polish: 트레이 헬퍼 사용성 다듬기(#71) (270×380) ──
+window.__ydTest.polish = async () => {
+  const { $, collector, key, setHelper, soloState, stubFetch } = window.__ydT;
+  const { list, check } = collector();
+  const saved = { rpc, ensureAnon, enterRoom };
+  const rgb = (c) => (c.match(/\d+/g) || []).slice(0, 3).map(Number);
+  // 무채색: 트레이 팔레트 회색은 살짝 푸른 기(최대와 최소의 차 7~9, 예: --hold 86,86,95)라 12 까지 허용. 기본 파랑 #0075FF 는 255
+  const gray = (c) => { const v = rgb(c); return Math.max(...v) - Math.min(...v) <= 12; };
+
+  // 1) 테이블 로드가 한 번 실패해도 H 를 껐다 켜면 다시 받음
+  showScreen('solo');
+  setHelper(false);
+  setSoloPreset('additional');
+  soloState({});
+  const savedUrl = HELPER_TABLE.additional.url;
+  HELPER_TABLE.additional.url = '../public/__missing__.bin';
+  helperTables.additional = { status: 'idle', advisor: null, promise: null };
+  setHelper(true);
+  await helperTables.additional.promise;
+  check('(전제) 없는 테이블 → error', helperTables.additional.status === 'error', helperTables.additional.status);
+  HELPER_TABLE.additional.url = savedUrl; // 일시 오류가 풀림
+  setHelper(false);
+  setHelper(true);
+  await helperTables.additional.promise;
+  check('로드 실패 뒤 H 를 껐다 켜면 다시 받아 ready', helperTables.additional.status === 'ready', helperTables.additional.status);
+
+  // 2) H 를 길게 누르면(키 반복) 한 번만 토글
+  setHelper(false);
+  const seq = [];
+  key('KeyH', 'h'); seq.push(helperOn);
+  for (let i = 0; i < 4; i++) { key('KeyH', 'h', { repeat: true }); seq.push(helperOn); }
+  check('H 키 반복은 토글 안 함', seq.join() === 'true,true,true,true,true', seq.join());
+  setHelper(false);
+  setSoloPreset('default');
+
+  // 3, 4) 방 만들기 칩: 켜짐이 모양(무채색), aria-pressed 로 구분, 방을 만들거나 나가면 헬퍼 비허용으로
+  rpc = async (name) => (name === 'create_room' ? { room_id: 'c71', code: 'POL071' } : null);
+  ensureAnon = async () => 'u-me';
+  enterRoom = async () => {};
+  mpRoom = null;
+  showScreen('mp-lobby');
+  renderLobby();
+  const chip = $('#mp-helper-toggle');
+  const offStyle = { color: getComputedStyle(chip).color, border: getComputedStyle(chip).borderColor };
+  check('(전제) 헬퍼 칩 기본 꺼짐', chip.textContent === '헬퍼 비허용', chip.textContent);
+  check('헬퍼 칩 꺼짐: aria-pressed false', chip.getAttribute('aria-pressed') === 'false', chip.getAttribute('aria-pressed'));
+  chip.click();
+  const on = getComputedStyle(chip);
+  check('헬퍼 칩 켜짐: aria-pressed true, 글자, 테두리가 꺼짐과 다름(무채색)',
+    chip.textContent === '헬퍼 허용' && chip.getAttribute('aria-pressed') === 'true' && on.color !== offStyle.color && on.borderColor !== offStyle.border && gray(on.color) && gray(on.borderColor),
+    [chip.textContent, chip.getAttribute('aria-pressed'), offStyle.color, on.color, offStyle.border, on.borderColor].join(' / '));
+  check('훈수, 재촉 칩도 aria-pressed 로 상태 표시', $('#mp-kibitz-toggle').getAttribute('aria-pressed') === 'true' && $('#mp-nudge-toggle').getAttribute('aria-pressed') === 'true');
+  $('#mp-kibitz-toggle').click();
+  check('훈수 칩 끄면 aria-pressed false', $('#mp-kibitz-toggle').getAttribute('aria-pressed') === 'false' && $('#mp-kibitz-toggle').textContent === '훈수 비허용');
+  $('#mp-kibitz-toggle').click();
+  $('#mp-name').value = '나';
+  await mpCreate();
+  check('방을 만들면 헬퍼 칩이 비허용으로', chip.textContent === '헬퍼 비허용' && chip.getAttribute('aria-pressed') === 'false', chip.textContent);
+  chip.click();
+  mpRoom = { id: 'c71', code: 'POL071', status: 'lobby' };
+  await mpLeave();
+  check('방을 나가면 헬퍼 칩이 비허용으로', chip.textContent === '헬퍼 비허용' && chip.getAttribute('aria-pressed') === 'false', chip.textContent);
+  chip.click();
+  mpRoom = { id: 'c72', code: 'POL072', status: 'lobby' };
+  handleRoomGone();
+  setLobbyMsg('');
+  check('방이 사라져도 헬퍼 칩이 비허용으로', chip.textContent === '헬퍼 비허용' && chip.getAttribute('aria-pressed') === 'false', chip.textContent);
+
+  // 5) 등록 제외 문구는 띄어쓰기 단위로 줄바꿈(음절 사이에서 안 끊김)
+  function wordsUnbroken(el) {
+    const tn = [...el.childNodes].find((n) => n.nodeType === 3);
+    if (!tn) return false;
+    let i = 0, ok = true, lines = new Set();
+    for (const w of tn.textContent.split(' ')) {
+      if (w) {
+        const r = document.createRange();
+        r.setStart(tn, i); r.setEnd(tn, i + w.length);
+        const tops = new Set([...r.getClientRects()].map((x) => Math.round(x.top)));
+        tops.forEach((t) => lines.add(t));
+        if (tops.size > 1) ok = false;
+      }
+      i += w.length + 1;
+    }
+    return { ok, lines: lines.size };
+  }
+  mpUserId = 'u-me';
+  mpResult = { room: { id: 'g71', helperAllowed: true, rulePreset: 'default', turnStartedAt: 't71', winnerSeat: 0, isTie: false }, players: [] };
+  showScreen('mp-over');
+  initMpOver();
+  await new Promise((r) => setTimeout(r, 30));
+  const w1 = wordsUnbroken($('#mp-lb-msg'));
+  check('멀티 결과: 등록 제외 문구가 단어 중간에서 안 끊김', $('#mp-lb-msg').textContent.includes('등록 제외') && w1.ok, $('#mp-lb-msg').textContent + ' ' + JSON.stringify(w1));
+  showScreen('solo');
+  $('#over').classList.remove('hidden');
+  $('#lb-msg').textContent = '헬퍼·되돌리기 사용 — 리더보드 등록 제외';
+  await new Promise((r) => setTimeout(r, 30));
+  const w2 = wordsUnbroken($('#lb-msg'));
+  check('솔로 결과: 등록 제외 문구가 단어 중간에서 안 끊김', w2.ok, JSON.stringify(w2));
+  $('#over').classList.add('hidden');
+
+  // 6) 결과에 내 자리가 없으면, 결과도 방도 없으면 등록 안 함(네트워크 없이 반환)
+  const net = stubFetch('submit_score');
+  mpResult = { room: { id: 'g73', helperAllowed: false, rulePreset: 'default', turnStartedAt: 't73', winnerSeat: 0, isTie: false }, players: [{ id: 'q0', userId: 'u-other', seat: 0, scorecard: { scores: { ones: 3 } } }] };
+  mpLbSubmitted = false;
+  $('#mp-lb-name').value = 'tester';
+  await mpSubmitScore();
+  check('결과에 내 자리가 없으면 submit_score 안 보냄', net.calls === 0, net.calls);
+  mpResult = null; mpRoom = null; mpLbSubmitted = false;
+  await mpSubmitScore();
+  check('결과도 방도 없으면 submit_score 안 보냄', net.calls === 0, net.calls);
+  net.restore();
+
+  // 정리
+  rpc = saved.rpc; ensureAnon = saved.ensureAnon; enterRoom = saved.enterRoom;
+  mpResult = null; mpRoom = null; mpPlayers = []; mySeat = null; mpUserId = null; mpLbSubmitted = false;
+  try { localStorage.removeItem('yd_mp_code'); localStorage.removeItem('yd_mp_name'); } catch (_) {}
+  setHelper(false);
+  reset();
+  showScreen('mp-lobby');
+  return list;
+};
