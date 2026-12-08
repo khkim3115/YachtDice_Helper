@@ -117,6 +117,24 @@ button:disabled {
   color: var(--muted);
   font-size: 13px;
 }
+/* 보드게임 모음 링크(#81) */
+.hub-link {
+  display: inline-block;
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.hub-link:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+@media (display-mode: standalone) {
+  .hub-link {
+    display: none;
+  }
+}
 .topbar-right {
   display: flex;
   align-items: center;

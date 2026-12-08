@@ -1,6 +1,6 @@
 // 커뮤니티 링크(외부) 단일 진실원본의 무결성 + graceful 필터 테스트.
 import { describe, it, expect } from 'vitest';
-import { COMMUNITY_LINKS, KAKAO_OPEN_CHAT_URL, activeCommunityLinks } from './links';
+import { COMMUNITY_LINKS, HUB_URL, KAKAO_OPEN_CHAT_URL, activeCommunityLinks } from './links';
 
 describe('커뮤니티 링크', () => {
   it('카카오 오픈채팅 URL 상수가 채워져 있다', () => {
@@ -31,5 +31,12 @@ describe('커뮤니티 링크', () => {
     for (const link of inactive) {
       expect(active.some((l) => l.id === link.id)).toBe(false);
     }
+  });
+});
+
+describe('보드게임 모음(허브) 링크 (#81)', () => {
+  it('HUB_URL 은 https 이고 허브 주소를 가리킨다', () => {
+    expect(HUB_URL).toBe('https://khkim3115.github.io/');
+    expect(new URL(HUB_URL).protocol).toBe('https:');
   });
 });

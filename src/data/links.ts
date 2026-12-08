@@ -13,6 +13,9 @@ export interface CommunityLink {
   url: string;
 }
 
+/** 보드게임 모음(허브) 주소(#81). 헤더의 '보드게임 모음' 링크가 씀. */
+export const HUB_URL = 'https://khkim3115.github.io/';
+
 /** 카카오 오픈채팅 초대 링크. 변경은 여기 한 곳만. */
 export const KAKAO_OPEN_CHAT_URL = 'https://open.kakao.com/o/sR8A9fBi';
 
