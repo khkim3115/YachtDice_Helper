@@ -78,8 +78,12 @@ npm run dist -- --mac        # → desktop/release/YachtDice-Tray.dmg
 cd desktop
 npm install
 npm start            # 엔진 번들(build:engine) 후 electron . — 트레이 아이콘 표시(클릭 → 메뉴 → 플레이)
-npm run test:helper  # 헬퍼 렌더러 테스트 — 숨은 창에서 실제 popup.html 검증(화면 표시 없음, 실패 시 종료코드 1)
+npm run test:helper  # 헬퍼 렌더러 테스트. 숨은 창에서 실제 popup.html 을 1, 2, 3배 배율로 검증(화면 표시 없음, 실패 시 종료코드 1)
 ```
+
+> `test:helper` 는 배율마다 Electron 을 따로 띄우고 임시 프로필을 지움(이전 실행이 남긴 10분 넘은 `yd-test-helper-*` 폴더도 정리).
+> 한 배율만 보려면 `YD_SCALES=1.5 npm run test:helper`. CI 는 트레이, 엔진, 테이블을 바꾼 PR(`desktop-check.yml`)과
+> 릴리스 빌드 직전(`desktop-release.yml`, Windows 와 macOS)에 같은 테스트를 돌림.
 
 > `./node_modules/.bin/electron .` 로 직접 띄울 땐 `npm run build:engine` 을 먼저 실행하세요(번들이 없으면 헬퍼만 오류 표시).
 

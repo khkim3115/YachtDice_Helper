@@ -28,6 +28,12 @@ jobs:
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
 
+      # 헬퍼 렌더러 테스트(#72): 엔진 번들 점검 뒤 숨은 창에서 실제 popup.html 을 1, 2, 3배 배율로 검사함.
+      # 실패하면 설치 파일을 만들지 않음. PR 단계 검사는 desktop-check.yml.
+      - name: Helper renderer tests (1x, 2x, 3x)
+        run: npm run test:helper
+        timeout-minutes: 10
+
       # electron-builder → desktop/release/{YachtDice-Tray-Setup.exe, latest.yml, *.blockmap}
       # publish 설정(package.json build.publish: github)이 있으므로 빌드만으로도 자동 업데이트
       # 메타데이터(latest.yml)와 차등 다운로드 맵(.blockmap)이 release/ 에 생성된다.
@@ -101,6 +107,11 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
+
+      # 헬퍼 렌더러 테스트(#72): Windows 잡과 같음. macOS 글꼴로 레이아웃(스크롤 없음)을 확인하는 유일한 자동 검사.
+      - name: Helper renderer tests (1x, 2x, 3x)
+        run: npm run test:helper
+        timeout-minutes: 10
 
       # electron-builder → desktop/release/YachtDice-Tray.dmg (afterPack 훅이 ad-hoc 코드서명 적용).
       - name: Build dmg
