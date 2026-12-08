@@ -28,7 +28,12 @@ export function TurnBanner() {
       <span className="tb-round">라운드 {roundNum} / 12</span>
       <span className="tb-turn">
         {isMyTurn ? '🎯 당신의 차례!' : `${active?.displayName ?? '상대'} 님의 차례`}
-        {otherTurn && room.kibitzAllowed && <span className="tb-hint">칸을 눌러 훈수</span>}
+        {otherTurn && room.kibitzAllowed && (
+          <span className="tb-hint">
+            {/* 굴린 뒤 다시 굴릴 수 있으면 주사위 고정 훈수도(#97) */}
+            {room.dice.length === 5 && room.rollsUsed >= 1 && room.rollsUsed < 3 ? '칸이나 주사위를 눌러 훈수' : '칸을 눌러 훈수'}
+          </span>
+        )}
       </span>
       {canNudge && (
         <button

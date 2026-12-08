@@ -2589,3 +2589,28 @@ a,
     bottom: calc(14px + env(safe-area-inset-bottom));
   }
 }
+
+/* ── 고정 훈수(#97): 주사위 안쪽 점선 + 아래 이름표(칸 훈수와 같은 색). 표시만 함.
+   실제 고정(바깥 실선, 위 '고정')이나 헬퍼 추천(금색)과 함께 있어도 구분되게 안쪽에 그림 ── */
+.die.kibitz::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border: 2px dashed var(--accent);
+  border-radius: 10px;
+  pointer-events: none;
+}
+.die-tag.kibitz {
+  top: auto;
+  bottom: -11px;
+  max-width: calc(100% + 12px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 6px;
+  background: var(--surface);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
+.dice-row.has-kibitz {
+  padding-bottom: 8px;
+}

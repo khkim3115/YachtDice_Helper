@@ -47,6 +47,13 @@ export interface KibitzMark {
   category: CategoryId;
 }
 
+/** 고정 훈수 1건(#97): 상대 차례, 지금 굴림에서 남기라고 고른 주사위. 한 사람당 최신 1개. 표시만 하고 실제 보관과 무관. */
+export interface KibitzHoldMark {
+  userId: string;
+  displayName: string;
+  held: boolean[];
+}
+
 /** 받은 재촉(#85). key 가 바뀔 때마다 화면에 한 번 띄움. */
 export interface NudgeShown {
   key: number;
@@ -89,6 +96,10 @@ interface MpState {
   kibitz: KibitzMark[];
   /** 상대 차례에 칸 훈수 보내기/취소(#84). */
   toggleKibitz: (cat: CategoryId) => void;
+  /** 이번 굴림에 온 고정 훈수(#97). 다시 굴리거나 차례가 바뀌면 비움. */
+  kibitzHold: KibitzHoldMark[];
+  /** 상대 차례에 i 번 주사위 고정 훈수 넣기/빼기(#97). 굴린 뒤, 다시 굴릴 수 있을 때만. */
+  toggleKibitzHold: (i: number) => void;
   /** 마지막으로 받은 재촉(#85). */
   lastNudge: NudgeShown | null;
   /** 재촉 보내기(#85). 보냈으면 true(쿨다운 중이거나 보낼 수 없으면 false). */
@@ -154,6 +165,13 @@ function setRoomDetectingStart(
   if (get().kibitz.length && (!prev || prev.currentSeat !== next.currentSeat || prev.round !== next.round || next.status !== 'playing')) {
     set({ kibitz: [] });
   }
+  // 고정 훈수(#97)는 그 굴림에만 유효 → 다시 굴리거나 차례가 바뀌거나 게임이 끝나면 비움.
+  if (
+    get().kibitzHold.length &&
+    (!prev || prev.currentSeat !== next.currentSeat || prev.round !== next.round || prev.rollsUsed !== next.rollsUsed || next.status !== 'playing')
+  ) {
+    set({ kibitzHold: [] });
+  }
   // 같은 굴림이면 내가 고른 보관이 서버 스냅샷보다 우선(#82).
   const room = heldSync.reconcile(next);
   set({ room });
@@ -178,6 +196,23 @@ function receiveKibitz(get: () => MpState, set: (p: Partial<MpState>) => void, p
   const others = get().kibitz.filter((m) => m.userId !== sender.userId);
   const mark = { userId: sender.userId, displayName: sender.displayName, seat: room.currentSeat, round: room.round, category };
   set({ kibitz: category ? [...others, mark as KibitzMark] : others });
+}
+/** 고정 훈수를 보내고 받을 수 있는 굴림인지(#97): 한 번 이상 굴렸고 다시 굴릴 수 있을 때. */
+function kibitzHoldOpen(room: MpRoom): boolean {
+  return room.kibitzAllowed && room.status === 'playing' && room.currentSeat !== null && room.dice.length === 5 && room.rollsUsed >= 1 && room.rollsUsed <= 2;
+}
+function receiveKibitzHold(get: () => MpState, set: (p: Partial<MpState>) => void, payload: unknown) {
+  const room = get().room;
+  if (!room || !kibitzHoldOpen(room) || !payload || typeof payload !== 'object') return;
+  const k = payload as { userId?: unknown; seat?: unknown; round?: unknown; roll?: unknown; held?: unknown };
+  // 지금 차례의 지금 굴림에 대한 것만(늦게 온 이전 굴림 메시지 무시), 차례인 사람은 훈수 못 함.
+  if (k.seat !== room.currentSeat || k.round !== room.round || k.roll !== room.rollsUsed) return;
+  const sender = memberOf(get, k.userId);
+  if (!sender || sender.seat === room.currentSeat) return;
+  if (!Array.isArray(k.held) || k.held.length !== 5 || !k.held.every((h) => typeof h === 'boolean')) return;
+  const held = k.held as boolean[];
+  const others = get().kibitzHold.filter((m) => m.userId !== sender.userId);
+  set({ kibitzHold: held.some(Boolean) ? [...others, { userId: sender.userId, displayName: sender.displayName, held: [...held] }] : others });
 }
 // 같은 사람이 쿨다운 안에 또 보낸 재촉은 무시(수정된 클라이언트의 연타 방지). 방을 바꾸면 비움.
 const nudgeLastFrom = new Map<string, number>();
@@ -269,6 +304,7 @@ export const useMultiplayerStore = create<MpState>((set, get) => ({
   resultOpen: false,
   result: null,
   kibitz: [],
+  kibitzHold: [],
   lastNudge: null,
   nudgeReadyAt: 0,
 
@@ -282,6 +318,19 @@ export const useMultiplayerStore = create<MpState>((set, get) => ({
     const category = mine?.category === cat ? null : cat;
     const payload = { userId: myUserId, displayName: me.displayName, seat: room.currentSeat, round: room.round, category, ts: Date.now() };
     void channel.send({ type: 'broadcast', event: 'kibitz', payload });
+  },
+
+  // 고정 훈수(#97): 내 고정 훈수에서 i 번 주사위를 넣거나 빼서 통째로 보냄(모두 빼면 취소). 실제 보관(set_held)과 무관.
+  // 내 메시지도 self:true 로 되돌아와 표시됨.
+  toggleKibitzHold: (i) => {
+    const { room, channel, myUserId, players, kibitzHold } = get();
+    if (!room || !channel || !myUserId || !kibitzHoldOpen(room) || i < 0 || i > 4) return;
+    const me = players.find((p) => p.userId === myUserId);
+    if (!me || me.seat === room.currentSeat) return; // 내 차례엔 훈수 없음
+    const held = [...(kibitzHold.find((k) => k.userId === myUserId)?.held ?? [false, false, false, false, false])];
+    held[i] = !held[i];
+    const payload = { userId: myUserId, displayName: me.displayName, seat: room.currentSeat, round: room.round, roll: room.rollsUsed, held, ts: Date.now() };
+    void channel.send({ type: 'broadcast', event: 'kibitz_hold', payload });
   },
 
   // 재촉(#85): 상대 차례에만, 보낸 뒤 NUDGE_COOLDOWN_MS 동안은 다시 못 보냄.
@@ -420,6 +469,7 @@ export const useMultiplayerStore = create<MpState>((set, get) => ({
       resultOpen: false,
       result: null,
       kibitz: [],
+      kibitzHold: [],
       lastNudge: null,
     });
   },
@@ -447,7 +497,7 @@ export const useMultiplayerStore = create<MpState>((set, get) => ({
     const prev = get().channel;
     if (prev) void supabase.removeChannel(prev);
     // 새 방 구독이면 이전 방 채팅과 결과 화면은 비운다.
-    set({ messages: [], resultOpen: false, result: null, kibitz: [], lastNudge: null, nudgeReadyAt: 0 });
+    set({ messages: [], resultOpen: false, result: null, kibitz: [], kibitzHold: [], lastNudge: null, nudgeReadyAt: 0 });
     nudgeLastFrom.clear();
     const ch = supabase
       // self:true → 내가 보낸 메시지도 echo 되어 동일 경로로 표시(데스크톱과 형식 동일).
@@ -457,6 +507,7 @@ export const useMultiplayerStore = create<MpState>((set, get) => ({
       })
       // 훈수(#84), 재촉(#85): 채팅과 같은 채널, 트레이와 같은 이벤트 이름과 payload.
       .on('broadcast', { event: 'kibitz' }, ({ payload }) => receiveKibitz(get, set, payload))
+      .on('broadcast', { event: 'kibitz_hold' }, ({ payload }) => receiveKibitzHold(get, set, payload)) // 고정 훈수(#97)
       .on('broadcast', { event: 'nudge' }, ({ payload }) => receiveNudge(get, set, payload))
       .on(
         'postgres_changes',
@@ -513,6 +564,11 @@ export function kibitzByCategory(marks: KibitzMark[]): Partial<Record<CategoryId
   const out: Partial<Record<CategoryId, string[]>> = {};
   for (const m of marks) (out[m.category] ??= []).push(m.displayName);
   return out;
+}
+
+/** 주사위별 고정 훈수한 사람 이름(#97). 0~4 번 주사위 순서. */
+export function kibitzHoldByDie(marks: KibitzHoldMark[]): string[][] {
+  return [0, 1, 2, 3, 4].map((i) => marks.filter((m) => m.held[i]).map((m) => m.displayName));
 }
 
 /** 방 상태로 보여 줄 멀티 화면(#83). */

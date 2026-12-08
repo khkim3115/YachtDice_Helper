@@ -124,7 +124,7 @@ vi.mock('../lib/supabase', () => ({
   ensureAnonSession: () => Promise.resolve('u-me'),
 }));
 
-import { NUDGE_COOLDOWN_MS, kibitzByCategory, mpScreenFor, useMultiplayerStore } from './multiplayerStore';
+import { NUDGE_COOLDOWN_MS, kibitzByCategory, kibitzHoldByDie, mpScreenFor, useMultiplayerStore } from './multiplayerStore';
 import type { MpRoom } from './multiplayerStore';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -417,5 +417,103 @@ describe('재촉 (웹 스토어, #85)', () => {
     fake.broadcast('nudge', { userId: 'u-x', displayName: '광휘', toSeat: 1, ts: 1 });
     expect(nudgeSent()).toEqual([]);
     expect(store().lastNudge).toBeNull();
+  });
+});
+
+describe('고정 훈수 (웹 스토어, #97)', () => {
+  // 방 멤버가 보낸 것만 받음 → 세 번째 멤버(광휘, 좌석 2)를 둠. 기본 방은 라운드 3, 한 번 굴린 상태(rolls_used 1).
+  beforeEach(async () => {
+    fake.state.players.push({ id: 'p2', room_id: 'r1', user_id: 'u-x', seat: 2, display_name: '광휘', is_host: false, connected: true, last_seen_at: '2026-12-07T00:00:00Z', scorecard: { scores: {} } });
+    await store().refetch('r1');
+  });
+  async function serverRoom(patch: Record<string, unknown>) {
+    Object.assign(fake.state.room, patch);
+    fake.state.events.push({ eventType: 'UPDATE', schema: 'public', table: 'rooms', new: JSON.parse(JSON.stringify(fake.state.room)), old: { id: 'r1' } });
+    await deliverAll();
+  }
+  const opTurn = () => serverRoom({ current_seat: 1 });
+  const holdSent = () => fake.state.sent.filter((m) => m.event === 'kibitz_hold').map((m) => m.payload as Record<string, unknown>);
+  const H = (s: string) => [...s].map((c) => c === 'H');
+  const fromX = (held: boolean[], over: Record<string, unknown> = {}) =>
+    ({ userId: 'u-x', displayName: '광휘', seat: 1, round: 3, roll: 1, held, ts: 1, ...over });
+
+  it('상대 차례(굴린 뒤)에 주사위를 누르면 고정 훈수를 보내고 그 주사위에 내 이름이 표시됨', async () => {
+    await opTurn();
+    store().toggleKibitzHold(0);
+    expect(holdSent()).toEqual([{ userId: 'u-me', displayName: '나', seat: 1, round: 3, roll: 1, held: H('H....'), ts: expect.any(Number) }]);
+    expect(kibitzHoldByDie(store().kibitzHold)).toEqual([['나'], [], [], [], []]);
+  });
+
+  it('여러 주사위를 고르고, 다시 누르면 빼고, 다 빼면 내 훈수가 사라짐', async () => {
+    await opTurn();
+    store().toggleKibitzHold(0);
+    store().toggleKibitzHold(2);
+    expect(holdSent().at(-1)!.held).toEqual(H('H.H..'));
+    store().toggleKibitzHold(0);
+    expect(kibitzHoldByDie(store().kibitzHold)).toEqual([[], [], ['나'], [], []]);
+    store().toggleKibitzHold(2);
+    expect(holdSent().at(-1)!.held).toEqual(H('.....'));
+    expect(store().kibitzHold).toEqual([]);
+  });
+
+  it('다른 사람 고정 훈수도 받아서 주사위별로 이름을 모음', async () => {
+    await opTurn();
+    fake.broadcast('kibitz_hold', fromX(H('HH...')));
+    store().toggleKibitzHold(1);
+    expect(kibitzHoldByDie(store().kibitzHold)).toEqual([['광휘'], ['광휘', '나'], [], [], []]);
+  });
+
+  it('내 차례, 굴리기 전, 마지막 굴림 뒤에는 보내지 않음', async () => {
+    store().toggleKibitzHold(0); // 좌석 0(나) 차례
+    await serverRoom({ current_seat: 1, rolls_used: 0, dice: [], held: [] });
+    store().toggleKibitzHold(0);
+    await serverRoom({ rolls_used: 3, dice: [2, 3, 3, 5, 6], held: [false, false, false, false, false] });
+    store().toggleKibitzHold(0);
+    expect(holdSent()).toEqual([]);
+  });
+
+  it('훈수를 끈 방에서는 보내지도 받지도 않음', async () => {
+    fake.state.room.kibitz_allowed = false;
+    await opTurn();
+    store().toggleKibitzHold(0);
+    fake.broadcast('kibitz_hold', fromX(H('H....')));
+    expect(holdSent()).toEqual([]);
+    expect(store().kibitzHold).toEqual([]);
+  });
+
+  it('지난 굴림, 지난 차례, 차례인 사람, 방 멤버가 아닌 사람, 잘못된 모양의 고정 훈수는 무시', async () => {
+    await opTurn();
+    fake.broadcast('kibitz_hold', fromX(H('H....'), { roll: 2 }));
+    fake.broadcast('kibitz_hold', fromX(H('H....'), { round: 2 }));
+    fake.broadcast('kibitz_hold', fromX(H('H....'), { seat: 0 }));
+    fake.broadcast('kibitz_hold', fromX(H('H....'), { userId: 'u-op' }));
+    fake.broadcast('kibitz_hold', fromX(H('H....'), { userId: 'u-zz' }));
+    fake.broadcast('kibitz_hold', fromX(H('H...')));
+    fake.broadcast('kibitz_hold', fromX([1, 0, 0, 0, 0] as unknown as boolean[]));
+    expect(store().kibitzHold).toEqual([]);
+  });
+
+  it('다시 굴리거나 차례가 바뀌면 고정 훈수 표시가 사라짐', async () => {
+    await opTurn();
+    store().toggleKibitzHold(0);
+    await serverRoom({ rolls_used: 2, dice: [6, 6, 1, 2, 3] });
+    expect(store().kibitzHold).toEqual([]);
+    store().toggleKibitzHold(1);
+    expect(holdSent().at(-1)!.roll).toBe(2);
+    await serverRoom({ current_seat: 2, rolls_used: 0, dice: [], held: [] });
+    expect(store().kibitzHold).toEqual([]);
+  });
+
+  it('고정 훈수는 실제 보관(room.held)과 set_held 에 영향 없음, 칸 훈수와도 따로', async () => {
+    await opTurn();
+    const before = str(store().room!.held);
+    store().toggleKibitz('yacht');
+    store().toggleKibitzHold(3);
+    await tick();
+    expect(fake.state.rpcs.map((r) => r.name)).toEqual([]);
+    expect(str(store().room!.held)).toBe(before);
+    expect(kibitzByCategory(store().kibitz)).toEqual({ yacht: ['나'] });
+    store().toggleKibitz('yacht'); // 칸 훈수만 취소
+    expect(kibitzHoldByDie(store().kibitzHold)).toEqual([[], [], [], ['나'], []]);
   });
 });
