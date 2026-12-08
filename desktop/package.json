@@ -8,7 +8,6 @@
     "build:engine": "node scripts/build-engine.cjs",
     "prestart": "npm run build:engine",
     "start": "electron .",
-    "predist": "npm run build:engine",
     "dist": "electron-builder",
     "test:helper": "npm run build:engine && node scripts/run-test-helper.cjs"
   },
@@ -42,6 +41,7 @@
         "filter": ["V.bin", "V.additional.bin"]
       }
     ],
+    "beforePack": "scripts/before-pack.cjs",
     "afterPack": "scripts/adhoc-sign.cjs",
     "win": {
       "target": "nsis",

@@ -123,7 +123,7 @@ let helperMemo = { key, adv }; // 값 키(preset|card|dice|rerollsLeft) 메모
 1. `npm run build:engine` — 테이블 크기 + 번들 자체 점검(알려진 추천값) 통과.
 2. `npm run test:helper` — 숨은 창에서 실제 popup.html: 솔로 표시(문구·값·표시·두 테마 레이아웃·H 키), 거버넌스(실격 시점·undo·reset·게임오버·평균·submit 가드), 멀티(표시 조건·값·로비 줄·방 만들기 칩·create_room 파라미터·게임오버 게이트·긴 오류 3줄 제한).
 3. 실제 `main.js` YD_SMOKE(dev) — `helper` 프로브 OK + 기존 opacity/drag/persist 회귀 없음.
-4. `npx electron-builder --dir` 패키지 — `resources/public/V*.bin` 크기 + `app.asar` 안 `vendor/yd-engine.js`, 그리고 `release/win-unpacked/Yacht Dice.exe` YD_SMOKE 로 패키지 경로 테이블 로드 확인.
+4. `npm run dist -- --dir` 패키지(#72 이후 `beforePack` 훅이 어떤 실행 경로든 엔진 번들을 다시 만들고 소스 누락을 막음. 그 전엔 `npx electron-builder --dir` 가 predist 를 건너뛰어 번들 없이도 조용히 패키지됐음). 확인할 것: `resources/public/V*.bin` 크기 + `app.asar` 안 `vendor/yd-engine.js`, 그리고 `release/win-unpacked/Yacht Dice.exe` YD_SMOKE 로 패키지 경로 테이블 로드 확인.
 5. 루트 `npm run typecheck` / `npm test` 무영향 확인.
 
 ## 9. 릴리스 메모(범위 밖 참고)

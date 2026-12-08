@@ -22,7 +22,7 @@ npm run generate-pwa-assets   # regenerate public/ icons from public/icon.svg
 
 Run a single test: `npx vitest run src/engine/probability.test.ts` (or `-t "<name pattern>"` for one case).
 
-Desktop tray app (own `package.json`/`node_modules`; runtime is self-contained, but `npm start`/`npm run dist` bundle `../src/engine` into `vendor/yd-engine.js` via esbuild and ship `../public/V*.bin` through electron-builder `extraResources`):
+Desktop tray app (own `package.json`/`node_modules`; runtime is self-contained, but `npm start` and the electron-builder `beforePack` hook (`scripts/before-pack.cjs`, so any `npm run dist` or `npx electron-builder` run) bundle `../src/engine` into `vendor/yd-engine.js` via esbuild and ship `../public/V*.bin` through electron-builder `extraResources`; the hook also fails the build when a `files`/`extraResources` source is missing, which electron-builder itself skips silently):
 ```bash
 cd desktop && npm install && npm start    # run the Electron tray app
 cd desktop && npm run dist                 # build installer → desktop/release/*.exe

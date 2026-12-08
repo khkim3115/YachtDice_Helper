@@ -1,6 +1,7 @@
 // 웹 헬퍼 엔진(src/engine + src/core)을 트레이 렌더러(popup.html)용 단일 클래식 스크립트로 번들한다(#69).
 // 출력: vendor/yd-engine.js — IIFE, 전역 `YDEngine` 하나만 노출(popup.html 의 공유 전역 스코프와 충돌 방지).
-// gitignore 대상이며 npm start / npm run dist / npm run test:helper 가 매번 새로 만든다 → 웹 엔진과 항상 같은 소스.
+// gitignore 대상이며 npm start, npm run test:helper, electron-builder beforePack 훅(scripts/before-pack.cjs, npm run dist 포함)이
+// 매번 새로 만듦. 그래서 웹 엔진과 항상 같은 소스임(#72).
 // 가치 테이블(../public/V*.bin)은 electron-builder extraResources 로 동봉된다. 여기서 막는 것(실패 시 빌드 중단, #72):
 //   테이블 크기, 테이블이 지금 소스로 만든 것인지(scripts/table-meta.cjs 메타 대조: 테이블을 만드는 소스만 바뀌었거나
 //   테이블만 바뀌면 실패), 알려진 값(KNOWN) 재현, 엔진 번들에 npm 패키지가 섞이지 않았는지.
@@ -15,7 +16,7 @@ const ROOT = path.join(__dirname, '..', '..'); // 저장소 루트
 const OUT = path.join(__dirname, '..', 'vendor', 'yd-engine.js');
 const fail = (msg) => { throw new Error('[build-engine] ' + msg); };
 
-// 1) 가치 테이블 존재·크기 — electron-builder 는 누락된 extraResources 소스를 경고만 하므로 여기서 막는다.
+// 1) 가치 테이블 존재, 크기. electron-builder 는 없는 extraResources 소스를 경고 없이 건너뛰므로 여기서 막음.
 const TABLES = { default: ['V.bin', 1048576], additional: ['V.additional.bin', 4194304] };
 const V = {};
 for (const [preset, [file, bytes]] of Object.entries(TABLES)) {
