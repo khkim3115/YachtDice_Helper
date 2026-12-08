@@ -143,6 +143,7 @@
       .mbadge { display: inline-block; margin-left: 4px; padding: 0 4px; border-radius: 6px; background: var(--panel3); color: var(--emph); font-size: 7.5px; font-weight: 700; vertical-align: middle; }
       .rule-chip { border: 1px solid var(--line); background: var(--panel2); color: var(--mut); border-radius: 4px; padding: 3px 7px; cursor: pointer; font-size: 10.5px; font-weight: 600; }
       .rule-chip:hover { color: var(--txt); }
+      .rule-chip.on { color: var(--emph); border-color: var(--hold); background: var(--panel3); } /* 방 옵션 켜짐(#71, 무채색) */
       .solo-hint { font-size: 10px; color: var(--emph); text-align: center; padding: 2px 0; }
       .solo-hint.hidden { display: none; }
       .mp-rule-line { font-size: 10px; color: var(--mut); text-align: center; }
@@ -182,7 +183,7 @@
       .lb-btn { border: 1px solid var(--line); border-radius: 4px; background: var(--panel2); color: var(--txt); padding: 5px; font-size: 11px; font-weight: 600; cursor: pointer; }
       .lb-btn:hover { background: var(--panel3); }
       .lb-btn:disabled { opacity: 0.5; cursor: default; }
-      .lb-msg { font-size: 10px; color: var(--mut); min-height: 12px; text-align: center; }
+      .lb-msg { font-size: 10px; color: var(--mut); min-height: 12px; text-align: center; word-break: keep-all; } /* 띄어쓰기 단위 줄바꿈(#71) */
       .lbcard { width: 232px; max-height: 320px; display: flex; flex-direction: column; gap: 8px; }
       .lbtitle { font-size: 12px; font-weight: 700; color: var(--emph); text-align: center; }
       .lblist { display: flex; flex-direction: column; gap: 3px; overflow-y: auto; }
@@ -689,6 +690,11 @@
       }
       function toggleHelper() {
         helperOn = !helperOn;
+        // 켤 때 이전 로드가 실패한 테이블은 다시 시도(#71). 렌더마다 재시도하지 않도록 사용자가 켤 때만.
+        if (helperOn) {
+          for (const p of Object.keys(helperTables))
+            if (helperTables[p].status === 'error') helperTables[p] = { status: 'idle', advisor: null, promise: null };
+        }
         try { localStorage.setItem(HELPER_KEY, helperOn ? '1' : '0'); } catch (_) {}
         syncHelperButtons();
         helperRerender();
@@ -696,6 +702,7 @@
       // H 단축키 — 물리 키(e.code) 기준이라 한글 IME 에서도 동작. Ctrl/Alt/Meta 조합은 무시.
       // 비QWERTY 배열에서 이 키가 칸/주사위 단축키 문자를 내면(예: Workman 의 'y' = 식스) 기존 단축키가 우선.
       function isHelperKey(e) {
+        if (e.repeat) return false; // 길게 눌러 생기는 반복 입력은 토글 안 함(#71)
         if (e.code !== 'KeyH' || e.ctrlKey || e.altKey || e.metaKey) return false;
         const k = String(e.key || '').toLowerCase();
         return !CAT_KEYS.includes(k) && !HOLD_KEYS.includes(k);
@@ -1471,6 +1478,7 @@
         mpMessages = []; mpChatSeen = 0; closeChat(); mpHeldSync.reset(); mpResultOpen = false; mpResult = null; mpResetSocial();
         // 다음 게임이 새로 잠기도록. 포함 여부도 지워야 끝난 방 재참가 때 다시 기록되지 않음(#75, 웹 leave() 와 같음).
         avgMpPrevStatus = null; avgMpCounted = false; avgMpIncludeThisGame = false;
+        resetMpCreateHelper(); // 방 만들기 헬퍼 칩은 다시 비허용(#71)
         try { localStorage.removeItem('yd_mp_code'); } catch (_) {}
         renderLobby();
         if (inSolo) { mpPendingLobbyMsg = '방이 종료되었습니다.'; return; } // 솔로 화면은 그대로(#73)
@@ -1737,6 +1745,7 @@
         if (mpLbSubmitted) return;
         const view = mpResultView();
         if (!view || view.room.helperAllowed) return; // 헬퍼 허용 방은 등록 제외 — UI 숨김 우회 대비 2차 방어
+        if (!view.players.some((p) => p.userId === mpUserId)) return; // 결과에 내 자리가 없으면 등록 안 함(#71, 웹 MpGameOver 와 같음)
         const input = document.getElementById('mp-lb-name');
         const nm = input.value.trim();
         if (!nm) { input.focus(); return; }
@@ -1848,13 +1857,29 @@
       // 방 만들기: 헬퍼 허용(방장 선택, 기본 OFF — 웹 Home 과 동일). 추가 룰 방은 서버가 강제로 비허용하므로 칩도 비활성.
       let mpCreateHelper = false;
       let mpCreateKibitz = true, mpCreateNudge = true; // 훈수(#84), 재촉(#85) — 기본 허용(리더보드, 평균엔 영향 없음)
+      // 방 옵션 칩: 켜짐은 글자와 모양(.on, 무채색), aria-pressed 로 구분(#71)
+      function setChip(b, on, label) {
+        if (!b) return;
+        b.textContent = label;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
       function syncMpHelperChip() {
         const b = document.getElementById('mp-helper-toggle');
         if (!b) return;
         const ok = mpCreatePreset === 'default';
         if (!ok) mpCreateHelper = false;
         b.disabled = !ok;
-        b.textContent = ok ? (mpCreateHelper ? '헬퍼 허용' : '헬퍼 비허용') : '헬퍼 비허용 (추가 룰)';
+        setChip(b, mpCreateHelper, ok ? (mpCreateHelper ? '헬퍼 허용' : '헬퍼 비허용') : '헬퍼 비허용 (추가 룰)');
+      }
+      function syncMpSocialChips() {
+        setChip(document.getElementById('mp-kibitz-toggle'), mpCreateKibitz, mpCreateKibitz ? '훈수 허용' : '훈수 비허용');
+        setChip(document.getElementById('mp-nudge-toggle'), mpCreateNudge, mpCreateNudge ? '재촉 허용' : '재촉 비허용');
+      }
+      // 헬퍼 허용은 방 전원이 리더보드 등록 제외라, 방을 만들거나 나가면 다시 기본(비허용)으로(#71, 웹 Home 과 같음)
+      function resetMpCreateHelper() {
+        mpCreateHelper = false;
+        syncMpHelperChip();
       }
       async function mpCreate() {
         const name = document.getElementById('mp-name').value.trim();
@@ -1867,6 +1892,7 @@
             p_kibitz_allowed: mpCreateKibitz, p_nudge_allowed: mpCreateNudge,
           });
           try { localStorage.setItem('yd_mp_name', name); localStorage.setItem('yd_mp_code', data.code); } catch (_) {}
+          resetMpCreateHelper();
           await enterRoom(data.room_id);
         } catch (e) { setLobbyMsg(mpHumanError(e)); }
       }
@@ -1915,6 +1941,7 @@
         mpRoom = null; mpPlayers = []; mySeat = null; mpSelectedSeat = null;
         mpMessages = []; mpChatSeen = 0; closeChat(); mpHeldSync.reset(); mpResultOpen = false; mpResult = null; mpResetSocial();
         avgMpPrevStatus = null; avgMpCounted = false; avgMpIncludeThisGame = false; // 다음 게임이 새로 잠기도록(#75).
+        resetMpCreateHelper(); // 방 만들기 헬퍼 칩은 다시 비허용(#71)
         try { localStorage.removeItem('yd_mp_code'); } catch (_) {}
         showScreen('mp-lobby'); renderLobby(); setLobbyMsg('');
       }
@@ -1969,15 +1996,16 @@
         syncMpHelperChip();
       };
       // 방 옵션 훈수(#84), 재촉(#85) 칩
-      document.getElementById('mp-kibitz-toggle').onclick = (e) => {
+      document.getElementById('mp-kibitz-toggle').onclick = () => {
         mpCreateKibitz = !mpCreateKibitz;
-        e.currentTarget.textContent = mpCreateKibitz ? '훈수 허용' : '훈수 비허용';
+        syncMpSocialChips();
       };
-      document.getElementById('mp-nudge-toggle').onclick = (e) => {
+      document.getElementById('mp-nudge-toggle').onclick = () => {
         mpCreateNudge = !mpCreateNudge;
-        e.currentTarget.textContent = mpCreateNudge ? '재촉 허용' : '재촉 비허용';
+        syncMpSocialChips();
       };
       syncMpHelperChip();
+      syncMpSocialChips();
       document.getElementById('mp-join').onclick = mpJoin;
       document.getElementById('mp-start').onclick = mpStart;
       // 내 차례엔 굴리기, 상대 차례(재촉 허용 방)엔 재촉(#85)
