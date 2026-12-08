@@ -10,7 +10,7 @@
     "start": "electron .",
     "predist": "npm run build:engine",
     "dist": "electron-builder",
-    "test:helper": "npm run build:engine && electron scripts/test-helper.cjs"
+    "test:helper": "npm run build:engine && node scripts/run-test-helper.cjs"
   },
   "devDependencies": {
     "electron": "^33.0.0",
