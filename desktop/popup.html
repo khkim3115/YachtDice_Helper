@@ -271,6 +271,13 @@
       .krow .kd { color: var(--mut); min-width: 0; }
       .keys-hint { border: 1px solid var(--line); background: var(--panel2); color: var(--mut); border-radius: 4px; padding: 0 5px; font-size: 10px; line-height: 15px; cursor: pointer; }
       .keys-hint:hover { color: var(--txt); }
+      /* 버전, 업데이트(#113): 도움말 아래 줄, 새 버전이 있으면 ? 버튼에 점 */
+      .app-ver { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; border-top: 1px solid var(--line); padding-top: 6px; font-size: 10.5px; color: var(--mut); }
+      .app-ver b { color: var(--txt); font-weight: 700; }
+      .app-ver .new { color: var(--emph); font-weight: 700; }
+      .app-ver .lb-btn { flex: none; padding: 3px 8px; font-size: 10.5px; }
+      .keys-hint.upd { position: relative; }
+      .keys-hint.upd::after { content: ''; position: absolute; top: -3px; right: -3px; width: 6px; height: 6px; border-radius: 50%; background: var(--emph); }
       .mp-chat-msgs { flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 2px 1px; }
       .mp-chat-empty { margin: auto; color: var(--mut); font-size: 11px; text-align: center; padding: 0 12px; }
       .mp-chat-msg { display: flex; flex-direction: column; align-items: flex-start; max-width: 88%; }
@@ -480,6 +487,8 @@
         </div>
       </div>
       <div class="keys-list" id="keys-list"></div>
+      <!-- 버전, 업데이트(#113): 메인이 보낸 상태(yd-update)를 applyUpdateView 가 그림 -->
+      <div class="app-ver" id="app-ver"><span id="app-ver-text"></span><button class="lb-btn hidden" id="app-ver-btn" tabindex="-1"></button></div>
     </div>
 
     <!-- 투명도 슬라이더 팝오버(헤더 🔅 공용; 창 전체 투명도 조절. 최소 30%) -->
@@ -2273,6 +2282,29 @@
       }, true);
       document.getElementById('keys-hint-solo').onclick = openKeysHelp;
       document.getElementById('keys-hint-mp').onclick = openKeysHelp;
+
+      // ── 버전, 업데이트(#113) ── 메인(main.js)이 로드 때와 상태가 바뀔 때 보낸 표시 상태(update-info.cjs updateView)를 그림.
+      // 새 버전이 있으면 ? 버튼에 점, 도움말 아래 버튼으로 Windows 는 설치하고 다시 시작, macOS 는 dmg 받기.
+      const UPD_TEXT = { dev: '개발 실행', latest: '최신 버전', checking: '업데이트 확인 중', downloading: '새 버전 받는 중', unknown: '업데이트 확인 못 함' };
+      const UPD_BTN = { install: '설치하고 다시 시작', download: '받기' };
+      function applyUpdateView(v) {
+        const text = document.getElementById('app-ver-text');
+        const btn = document.getElementById('app-ver-btn');
+        const act = v && UPD_BTN[v.action] ? v.action : null;
+        if (v && v.current) {
+          const st = v.status === 'ready' ? `<span class="new">새 버전 v${escapeHtml(v.newVersion || '')} 준비됨</span>`
+            : v.status === 'available' ? `<span class="new">새 버전 v${escapeHtml(v.newVersion || '')} 있음</span>`
+            : escapeHtml(UPD_TEXT[v.status] || '');
+          text.innerHTML = `<b>v${escapeHtml(v.current)}</b> ${st}`;
+        } else {
+          text.textContent = '';
+        }
+        btn.textContent = act ? UPD_BTN[act] : '';
+        btn.classList.toggle('hidden', !act);
+        document.querySelectorAll('.keys-hint').forEach((b) => b.classList.toggle('upd', !!act));
+      }
+      document.getElementById('app-ver-btn').onclick = () => { if (window.yd && window.yd.installUpdate) window.yd.installUpdate(); };
+      if (window.yd && window.yd.onUpdate) window.yd.onUpdate(applyUpdateView);
       document.getElementById('keys-close').onclick = closeKeysHelp;
 
       // 트레이 메뉴(싱글/멀티)가 보낸 모드 구독. 창 재표시 때마다 투명도 팝오버는 닫힌 상태로 리셋.

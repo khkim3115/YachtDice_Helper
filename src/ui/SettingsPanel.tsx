@@ -2,6 +2,9 @@ import { RULE_PRESETS } from '../core/rules';
 import type { RulePresetId } from '../core/rules';
 import { averageOf, bucketKey } from '../core/averageStats';
 import { useGameStore } from '../store/gameStore';
+import { useUpdateStore } from '../store/updateStore';
+import { LATEST_VERSION } from '../data/changelog';
+import type { ReactNode } from 'react';
 
 const PRESET_ORDER: RulePresetId[] = ['default', 'additional'];
 
@@ -23,6 +26,45 @@ function Switch({
       aria-disabled={disabled}
       disabled={disabled}
     />
+  );
+}
+
+// 버전과 새 버전 상태(#113). 상태는 PwaStatus 가 updateStore 에 채움.
+function VersionRow() {
+  const swActive = useUpdateStore((s) => s.swActive);
+  const needRefresh = useUpdateStore((s) => s.needRefresh);
+  const checking = useUpdateStore((s) => s.checking);
+  const apply = useUpdateStore((s) => s.apply);
+  const check = useUpdateStore((s) => s.check);
+  let status: ReactNode;
+  if (import.meta.env.DEV) status = <span>개발 모드(새 버전 확인 안 함)</span>;
+  else if (!('serviceWorker' in navigator)) status = <span>이 브라우저는 자동 업데이트를 쓸 수 없어요</span>;
+  else if (needRefresh)
+    status = (
+      <>
+        <span className="ver-new">새 버전이 있어요</span>
+        <button className="ghost-btn ver-btn" onClick={() => apply(false)}>
+          업데이트
+        </button>
+      </>
+    );
+  else if (!swActive) status = <span>준비 중…</span>;
+  else
+    status = (
+      <>
+        <span>{checking ? '확인 중…' : '최신 버전'}</span>
+        <button className="ghost-btn ver-btn" onClick={check} disabled={checking}>
+          확인
+        </button>
+      </>
+    );
+  return (
+    <div className="settings-version">
+      <span className="ver-num" title={`빌드 ${__BUILD_ID__}`}>
+        버전 v{LATEST_VERSION} <small>({__BUILD_ID__})</small>
+      </span>
+      <span className="ver-status">{status}</span>
+    </div>
   );
 }
 
@@ -143,6 +185,8 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
         {settings.helperEnabled && helperSupported && (
           <div className="settings-status">헬퍼 데이터: {STATUS_TEXT[tableStatus]}</div>
         )}
+
+        <VersionRow />
 
         <button className="settings-close" onClick={onClose}>
           닫기

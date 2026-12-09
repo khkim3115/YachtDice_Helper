@@ -16,4 +16,8 @@ contextBridge.exposeInMainWorld('yd', {
   onOpacity: (cb) => ipcRenderer.on('yd-opacity', (_e, value) => cb(value)),
   // 슬라이더 조작을 메인에 전달. 드래그 중(persist=false)엔 실시간 적용만, 끝(persist=true)에만 저장.
   setOpacity: (value, persist) => ipcRenderer.send('yd-set-opacity', { value, persist: !!persist }),
+  // 버전, 업데이트 표시 상태(#113): 메인이 로드 때와 상태가 바뀔 때 보냄(update-info.cjs updateView 모양).
+  onUpdate: (cb) => ipcRenderer.on('yd-update', (_e, view) => cb(view)),
+  // 팝업의 업데이트 버튼: Windows 는 설치하고 다시 시작, macOS 는 dmg 받기(메인이 상태를 다시 확인).
+  installUpdate: () => ipcRenderer.send('yd-install-update'),
 });

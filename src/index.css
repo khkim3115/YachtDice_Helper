@@ -685,6 +685,38 @@ button:disabled {
   font-size: 12px;
   color: var(--muted);
 }
+/* 버전과 새 버전 상태(#113) */
+.settings-version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  margin-top: 14px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.settings-version .ver-num {
+  color: var(--text);
+  font-weight: 700;
+}
+.settings-version .ver-num small {
+  color: var(--muted);
+  font-weight: 500;
+}
+.settings-version .ver-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings-version .ver-new {
+  color: var(--gold);
+  font-weight: 700;
+}
+.settings-version .ver-btn {
+  padding: 5px 12px;
+  font-size: 12px;
+}
 .settings-close {
   margin-top: 18px;
   width: 100%;
@@ -2565,9 +2597,12 @@ a,
     padding-bottom: calc(var(--tray-h, 190px) + 16px);
   }
   .app.has-tray .chat-fab,
-  .app.has-tray .pwa-toast,
   .app.has-tray .mp-error.toast {
     bottom: calc(var(--tray-h, 190px) + 12px);
+  }
+  /* 새 버전 토스트는 앱 최상위(#113): 주사위 트레이가 있으면(--tray-h) 그 위로, 없으면 기본 위치 */
+  .pwa-toast {
+    bottom: calc(var(--tray-h, 10px) + 12px);
   }
 }
 

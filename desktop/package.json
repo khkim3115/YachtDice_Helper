@@ -9,7 +9,7 @@
     "prestart": "npm run build:engine",
     "start": "electron .",
     "dist": "electron-builder",
-    "test:helper": "npm run build:engine && node scripts/run-test-helper.cjs"
+    "test:helper": "npm run build:engine && node scripts/test-update-info.cjs && node scripts/run-test-helper.cjs"
   },
   "devDependencies": {
     "electron": "^33.0.0",
@@ -24,6 +24,7 @@
     },
     "files": [
       "main.js",
+      "update-info.cjs",
       "preload.js",
       "popup.html",
       "vendor/supabase.js",
