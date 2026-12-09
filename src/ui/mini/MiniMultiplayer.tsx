@@ -1,7 +1,7 @@
 // 축소 멀티플레이 — multiplayerStore(서버 권위) 재사용. 헬퍼 없음.
 import { useState } from 'react';
 import { CATEGORY_IDS, CATEGORY_META, ROLLS_PER_TURN, RULE_PRESETS } from '../../core/rules';
-import { grandTotal, isCategoryFilled } from '../../core/gameState';
+import { grandTotal, isCategoryFilled, isMasterCell, yachtMasterReady } from '../../core/gameState';
 import { scoreDice } from '../../core/scoring';
 import {
   selectActivePlayer,
@@ -9,6 +9,7 @@ import {
   useMultiplayerStore,
 } from '../../store/multiplayerStore';
 import { Die } from '../Die';
+import { RuleTag } from '../RuleTag';
 
 export function MiniMultiplayer() {
   const room = useMultiplayerStore((s) => s.room);
@@ -131,6 +132,8 @@ function MiniMpGame() {
   const rolled = room.rollsUsed > 0;
   const canRoll = myTurn && room.rollsUsed < ROLLS_PER_TURN;
   const canReroll = myTurn && rolled && room.rollsUsed < ROLLS_PER_TURN;
+  // 요트의 달인 발동 중이면 빈 칸이 보너스 칸(+100)이 됨(서버 _apply_assignment 와 같은 조건, #114)
+  const masterActive = myTurn && rolled && !!me && yachtMasterReady(me.scorecard, dice, rules);
 
   const toggleHold = (i: number) => {
     if (!canReroll) return;
@@ -140,7 +143,8 @@ function MiniMpGame() {
   return (
     <div className="mini-mp">
       <div className="mini-mp-turn">
-        {myTurn ? '내 차례' : `${active?.displayName ?? '상대'} 차례`} · {room.rollsUsed}/{ROLLS_PER_TURN}
+        {myTurn ? '내 차례' : `${active?.displayName ?? '상대'} 차례`} · {room.rollsUsed}/{ROLLS_PER_TURN}{' '}
+        <RuleTag preset={room.rulePreset} />
       </div>
       <div className="mini-dice">
         {dice.map((v, i) => (
@@ -163,8 +167,12 @@ function MiniMpGame() {
         <div className="mini-card">
           {CATEGORY_IDS.map((id) => {
             const filled = isCategoryFilled(me.scorecard, id);
-            const preview =
-              myTurn && rolled && !filled ? scoreDice(id, dice, rules) : null;
+            const master = isMasterCell(me.scorecard, id);
+            const preview = !(myTurn && rolled && !filled)
+              ? null
+              : masterActive
+                ? `+${rules.multiYachtBonusAmount}`
+                : scoreDice(id, dice, rules);
             return (
               <button
                 key={id}
@@ -174,7 +182,13 @@ function MiniMpGame() {
               >
                 <span className="k">{CATEGORY_META[id].ko}</span>
                 <span className="v">
-                  {filled ? (me.scorecard.scores[id] ?? 0) : preview === null ? '·' : preview}
+                  {filled
+                    ? master
+                      ? rules.multiYachtBonusAmount
+                      : (me.scorecard.scores[id] ?? 0)
+                    : preview === null
+                      ? '·'
+                      : preview}
                 </span>
               </button>
             );
@@ -209,7 +223,7 @@ function MiniMpOver() {
   return (
     <div className="mini-mp">
       <div className="mini-mp-result">
-        {room.isTie ? '무승부' : `🏆 ${winner?.displayName ?? '?'} 승리`}
+        {room.isTie ? '무승부' : `🏆 ${winner?.displayName ?? '?'} 승리`} <RuleTag preset={room.rulePreset} />
       </div>
       <div className="mini-mp-scores">
         {players.map((p) => (

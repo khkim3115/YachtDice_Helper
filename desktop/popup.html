@@ -147,6 +147,10 @@
       .rule-chip { border: 1px solid var(--line); background: var(--panel2); color: var(--mut); border-radius: 4px; padding: 3px 7px; cursor: pointer; font-size: 10.5px; font-weight: 600; }
       .rule-chip:hover { color: var(--txt); }
       .rule-chip.on { color: var(--emph); border-color: var(--hold); background: var(--panel3); } /* 방 옵션 켜짐(#71, 무채색) */
+      .rule-chip.static { cursor: default; } /* 방 룰 표시 칩(#114): 누르지 않음 */
+      .rule-chip.static:hover { color: var(--mut); }
+      .rule-chip.static.on:hover { color: var(--emph); }
+      .mp-over-rule { margin-bottom: 2px; }
       .solo-hint { font-size: 10px; color: var(--emph); text-align: center; padding: 2px 0; }
       .solo-hint.hidden { display: none; }
       .mp-rule-line { font-size: 10px; color: var(--mut); text-align: center; }
@@ -393,8 +397,10 @@
           <div class="dice" id="mp-dice"></div>
           <button class="roll" id="mp-roll" tabindex="-1">굴리기</button>
           <div class="cats" id="mp-cats"></div>
+          <div class="solo-hint hidden" id="mp-rule-hint"></div>
           <div class="foot">
             <span class="total" id="mp-total">0<small> 점</small></span>
+            <span class="rule-chip static" id="mp-rule">기본 룰</span>
             <span id="mp-round">1 / 12</span>
             <span class="mp-hint" title="상대 점수 보기"><span class="k">`</span> 상대</span>
             <button class="keys-hint" id="keys-hint-mp" title="단축키 (?)" tabindex="-1">?</button>
@@ -422,6 +428,7 @@
       <!-- 종료 -->
       <div id="mp-over" class="mp-screen hidden">
         <div class="overcard">
+          <div class="mp-over-rule"><span class="rule-chip static" id="mp-over-rule">기본 룰</span></div>
           <div class="big" id="mp-final">0</div>
           <div class="ko" id="mp-result">완료</div>
           <div class="avg-line" id="mp-avg-line"></div>
@@ -521,6 +528,16 @@
       const LOWER_FOUR_LOCAL = ['fourkind', 'fullhouse', 'small', 'large'];
       const LOWER_FOUR_SRV = ['fourKind', 'fullHouse', 'smallStraight', 'largeStraight'];
       const RULE_KO = { default: '기본 룰', additional: '추가 룰' };
+      // 룰 칩 설명(title, 웹 RULE_PRESETS.desc 와 같은 내용)
+      const RULE_DESC = { default: '한국 모바일 앱 관례 기본 규칙', additional: '요트의 달인(반복 요트 +100), 요트도 포커처럼(하단 4종 완성 +50)' };
+      // 방 룰 표시 칩(#114): 글자, 추가 룰이면 켜짐 모양, 설명
+      function setRuleChip(el, preset) {
+        if (!el) return;
+        const p = preset === 'additional' ? 'additional' : 'default';
+        el.textContent = RULE_KO[p];
+        el.title = RULE_DESC[p];
+        el.classList.toggle('on', p === 'additional');
+      }
       function loadPreset() {
         try { return localStorage.getItem('yd_rule_preset') === 'additional' ? 'additional' : 'default'; }
         catch { return 'default'; }
@@ -1681,6 +1698,16 @@
 
         document.getElementById('mp-total').innerHTML = `${scorecardTotal({ scores, masterCells: masterSet })}<small> 점</small>`;
         document.getElementById('mp-round').textContent = `${Math.min((room.round || 0) + 1, 12)} / 12`;
+        // 방 룰 늘 표시, 추가 룰이면 내 점수표의 요트도 포커처럼 진행(#114, 웹 Scorecard 와 같은 셈)
+        setRuleChip(document.getElementById('mp-rule'), room.rulePreset);
+        const ruleHint = document.getElementById('mp-rule-hint');
+        if (room.rulePreset === 'additional') {
+          const lf = LOWER_FOUR_SRV.filter((c) => (scores[c] || 0) > 0).length;
+          ruleHint.textContent = `요트도 포커처럼 ${lf}/4` + (lf === 4 ? ' ✓ +50' : '');
+          ruleHint.classList.remove('hidden');
+        } else {
+          ruleHint.classList.add('hidden');
+        }
         renderMpHelper(); // 헬퍼(#69) — 허용 방 · 내 차례에만
         if (mpSideOpen) renderSide();
       }
@@ -1814,6 +1841,7 @@
         if (!view) return;
         const room = view.room;
         document.getElementById('mp-final').textContent = mpResultMyTotal(view);
+        setRuleChip(document.getElementById('mp-over-rule'), room.rulePreset); // 방 룰(#114)
         let result;
         if (room.isTie) result = '무승부';
         else {
@@ -1942,7 +1970,11 @@
         subscribeRoom(roomId);
         await refetchRoom();
       }
-      let mpCreatePreset = 'default'; // 방 만들기에서 고른 규칙.
+      // 방 만들기 룰 기억(#114): 마지막으로 만든 방의 룰로 시작. 웹 src/lib/mpRulePref.ts 와 같은 키, 규칙.
+      function loadMpCreatePreset() {
+        try { return localStorage.getItem('yd_mp_rule') === 'additional' ? 'additional' : 'default'; } catch (_) { return 'default'; }
+      }
+      let mpCreatePreset = loadMpCreatePreset(); // 방 만들기에서 고른 규칙.
       // 방 만들기: 헬퍼 허용(방장 선택, 기본 OFF — 웹 Home 과 동일). 추가 룰 방은 서버가 강제로 비허용하므로 칩도 비활성.
       let mpCreateHelper = false;
       let mpCreateKibitz = true, mpCreateNudge = true; // 훈수(#84), 재촉(#85) — 기본 허용(리더보드, 평균엔 영향 없음)
@@ -1981,6 +2013,7 @@
             p_kibitz_allowed: mpCreateKibitz, p_nudge_allowed: mpCreateNudge,
           });
           try { localStorage.setItem('yd_mp_name', name); localStorage.setItem('yd_mp_code', data.code); } catch (_) {}
+          try { localStorage.setItem('yd_mp_rule', mpCreatePreset); } catch (_) {} // 다음 방 만들기 초기값(#114)
           resetMpCreateHelper();
           await enterRoom(data.room_id);
         } catch (e) { setLobbyMsg(mpHumanError(e)); }
@@ -2093,6 +2126,7 @@
         mpCreateNudge = !mpCreateNudge;
         syncMpSocialChips();
       };
+      document.getElementById('mp-rule-toggle').textContent = RULE_KO[mpCreatePreset]; // 기억한 룰(#114)
       syncMpHelperChip();
       syncMpSocialChips();
       document.getElementById('mp-join').onclick = mpJoin;
