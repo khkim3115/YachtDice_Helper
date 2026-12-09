@@ -189,10 +189,12 @@
       .lb-btn:hover { background: var(--panel3); }
       .lb-btn:disabled { opacity: 0.5; cursor: default; }
       .lb-msg { font-size: 10px; color: var(--mut); min-height: 12px; text-align: center; word-break: keep-all; } /* 띄어쓰기 단위 줄바꿈(#71) */
-      .lbcard { width: 232px; max-height: 320px; display: flex; flex-direction: column; gap: 8px; }
+      .lbcard { width: 232px; max-height: calc(100vh - 12px); display: flex; flex-direction: column; gap: 6px; } /* 보기 칩이 있어도 10줄이 다 보이게(#111) */
       .lbtitle { font-size: 12px; font-weight: 700; color: var(--emph); text-align: center; }
-      .lblist { display: flex; flex-direction: column; gap: 3px; overflow-y: auto; }
-      .lbrow { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 6px; padding: 4px 7px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); font-size: 11px; }
+      .lbviews { display: flex; gap: 4px; } /* 보기 전환(#111) */
+      .lbviews .rule-chip { flex: 1 1 0; }
+      .lblist { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+      .lbrow { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 6px; padding: 3px 7px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); font-size: 11px; }
       .lbrank { color: var(--mut); font-size: 10px; font-weight: 700; text-align: center; }
       .lbnm { color: var(--txt); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .lbsc { color: var(--emph); font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -453,6 +455,10 @@
     <div class="over hidden" id="lb-over">
       <div class="lbcard">
         <div class="lbtitle">🏆 리더보드 Top 10</div>
+        <div class="lbviews" id="lb-views">
+          <button class="rule-chip on" data-view="best" title="닉네임마다 최고 기록 하나씩 (← →)" tabindex="-1">플레이어별 최고</button>
+          <button class="rule-chip" data-view="all" title="모든 기록 (← →)" tabindex="-1">전체 기록</button>
+        </div>
         <div class="lblist" id="lb-list"></div>
         <button class="again" id="lb-close" tabindex="-1">닫기<span class="k">Esc</span></button>
       </div>
@@ -1067,19 +1073,26 @@
         }
       }
 
+      // 보기(#111): 플레이어(닉네임)별 최고 기록 1개씩(기본) / 전체 기록. 웹 src/lib/leaderboard.ts 의 LB_SOURCE 와 같음.
+      const LB_SOURCE = { best: 'leaderboard_best', all: 'leaderboard' };
+      let lbView = 'best';
+      let lbSeq = 0; // 보기를 빨리 바꿀 때 늦게 온 이전 응답 무시
+
       async function openLb() {
         const list = document.getElementById('lb-list');
+        const seq = ++lbSeq;
         lbOver.classList.remove('hidden');
         list.innerHTML = '<div class="lb-load">불러오는 중…</div>';
         try {
           // 현재 선택된 규칙(soloPreset) 보드를 보여준다.
           const res = await fetch(
-            SB_URL + '/rest/v1/leaderboard?select=nickname,score,mode' +
+            SB_URL + `/rest/v1/${LB_SOURCE[lbView]}?select=nickname,score,mode` +
               `&rule_preset_id=eq.${soloPreset}&order=score.desc,created_at.asc&limit=10`,
             { headers: SB_HEADERS },
           );
           if (!res.ok) throw new Error('HTTP ' + res.status);
           const rows = await res.json();
+          if (seq !== lbSeq) return;
           if (!rows.length) { list.innerHTML = '<div class="lb-load">아직 기록이 없습니다.</div>'; return; }
           list.innerHTML = rows
             .map((r, i) =>
@@ -1088,22 +1101,32 @@
               `<span class="lbsc">${r.score}</span></div>`)
             .join('');
         } catch (err) {
+          if (seq !== lbSeq) return;
           list.innerHTML = '<div class="lb-load">불러오기 실패 (오프라인?)</div>';
         }
       }
       const closeLb = () => lbOver.classList.add('hidden');
+      function setLbView(v) {
+        if (v === lbView) return;
+        lbView = v;
+        document.querySelectorAll('#lb-views .rule-chip').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
+        openLb();
+      }
 
       submitBtn.onclick = submitScore;
       document.getElementById('lb-open').onclick = openLb;
       document.getElementById('lb-close').onclick = closeLb;
+      document.querySelectorAll('#lb-views .rule-chip').forEach((b) => { b.onclick = () => setLbView(b.dataset.view); });
 
       // ── 키보드 단축키 ──
       document.addEventListener('keydown', (e) => {
         // 멀티 화면이 떠 있으면 솔로 핸들러는 무시(멀티 전용 핸들러가 처리).
         if (!document.getElementById('mp').classList.contains('hidden')) return;
-        // 리더보드 오버레이가 떠 있으면 Esc/Enter 로 닫기(창은 유지).
+        // 리더보드 오버레이가 떠 있으면 Esc/Enter 로 닫기(창은 유지), ← → 로 보기 전환(#111).
         if (!lbOver.classList.contains('hidden')) {
           if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); closeLb(); }
+          else if (e.key === 'ArrowLeft') { e.preventDefault(); setLbView('best'); }
+          else if (e.key === 'ArrowRight') { e.preventDefault(); setLbView('all'); }
           return;
         }
         if (e.key === 'Escape') { e.preventDefault(); hidePopup(); return; }

@@ -1695,3 +1695,95 @@ window.__ydTest.nudgetext = async () => {
   showScreen('mp-lobby');
   return list;
 };
+
+// ── 단계 leaderboard: 🏆 오버레이 보기 전환 — 플레이어별 최고 / 전체 기록 (#111, 270×358) ──
+// fetch 를 가로채 조회 대상(leaderboard_best / leaderboard)별로 가짜 행을 돌려줌(네트워크 없음).
+window.__ydTest.leaderboard = async () => {
+  const { $, collector, key, fits, sizeOf } = window.__ydT;
+  const { list, check } = collector();
+  const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
+  const ROWS = {
+    leaderboard_best: [{ nickname: 'ME', score: 211, mode: 'solo' }, { nickname: 'OTHER', score: 150, mode: 'desktop' }],
+    leaderboard: [{ nickname: 'ME', score: 211, mode: 'solo' }, { nickname: 'ME', score: 210, mode: 'solo' }, { nickname: 'ME', score: 209, mode: 'solo' }],
+  };
+  const urls = [];
+  let hold = null; // 지정하면 그 대상 응답을 풀어 줄 때까지 붙잡음(늦게 온 응답 검사)
+  const real = window.fetch;
+  window.fetch = (url, opts) => {
+    const u = String(url);
+    const m = u.match(/\/rest\/v1\/(leaderboard_best|leaderboard)\?/);
+    if (!m) return real(url, opts);
+    urls.push(u);
+    const res = () => new Response(JSON.stringify(ROWS[m[1]]), { status: 200 });
+    if (hold && hold.table === m[1]) return new Promise((r) => { hold.release = () => r(res()); });
+    return Promise.resolve(res());
+  };
+  const shown = () => [...document.querySelectorAll('#lb-list .lbrow')].map((r) => r.querySelector('.lbnm').textContent + ' ' + r.querySelector('.lbsc').textContent).join(', ');
+  const chipOn = () => [...document.querySelectorAll('#lb-views .rule-chip')].filter((b) => b.classList.contains('on')).map((b) => b.dataset.view).join();
+  const lastUrl = () => urls[urls.length - 1] || '';
+  const overOpen = () => !$('#lb-over').classList.contains('hidden');
+
+  try {
+    enterSolo();
+    setSoloPreset('default');
+    $('#lb-open').click();
+    await tick(20);
+    check('열면 기본은 플레이어별 최고', chipOn() === 'best', chipOn());
+    check('플레이어별 최고는 leaderboard_best, 지금 규칙으로 조회', lastUrl().includes('/rest/v1/leaderboard_best?') && lastUrl().includes('rule_preset_id=eq.default') && lastUrl().includes('limit=10'), lastUrl());
+    check('플레이어별 최고 목록', shown() === 'ME 211, OTHER 150', shown());
+    check('리더보드 열린 창 스크롤 없음', fits(), sizeOf());
+
+    key('ArrowRight', 'ArrowRight');
+    await tick(20);
+    check('→ 로 전체 기록', chipOn() === 'all' && lastUrl().includes('/rest/v1/leaderboard?'), chipOn() + ' ' + lastUrl());
+    check('전체 기록 목록', shown() === 'ME 211, ME 210, ME 209', shown());
+    key('ArrowLeft', 'ArrowLeft');
+    await tick(20);
+    check('← 로 플레이어별 최고', chipOn() === 'best' && shown() === 'ME 211, OTHER 150', chipOn() + ' ' + shown());
+
+    // 칩은 실제로 눌리는 자리에 있음(가려지지 않음)
+    const allChip = $('#lb-views .rule-chip[data-view="all"]');
+    const b = allChip && allChip.getBoundingClientRect();
+    const cx = b ? b.left + b.width / 2 : 0, cy = b ? b.top + b.height / 2 : 0;
+    check('전체 기록 칩이 보이고 가려지지 않음', !!b && b.width > 0 && document.elementFromPoint(cx, cy) === allChip, b && `${Math.round(cx)},${Math.round(cy)}`);
+    if (allChip) allChip.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: cx, clientY: cy }));
+    await tick(20);
+    check('칩 클릭으로 전체 기록', chipOn() === 'all' && shown() === 'ME 211, ME 210, ME 209', chipOn() + ' ' + shown());
+
+    // 늦게 온 이전 보기 응답이 지금 보기를 덮지 않음
+    hold = { table: 'leaderboard' };
+    key('ArrowLeft', 'ArrowLeft'); // best (바로 옴)
+    await tick(20);
+    key('ArrowRight', 'ArrowRight'); // all (붙잡힘)
+    await tick(5);
+    key('ArrowLeft', 'ArrowLeft'); // best (바로 옴)
+    await tick(20);
+    if (hold.release) hold.release();
+    hold = null;
+    await tick(20);
+    check('늦게 온 전체 기록 응답은 무시', chipOn() === 'best' && shown() === 'ME 211, OTHER 150', chipOn() + ' ' + shown());
+
+    // 10줄이 목록 스크롤 없이 다 보임(보기 칩이 들어가도)
+    ROWS.leaderboard = Array.from({ length: 10 }, (_, i) => ({ nickname: 'P' + i, score: 250 - i, mode: 'solo' }));
+    key('ArrowRight', 'ArrowRight');
+    await tick(20);
+    const L = $('#lb-list');
+    check('10줄이 목록 스크롤 없이 다 보임', L.querySelectorAll('.lbrow').length === 10 && L.scrollHeight <= L.clientHeight, `${L.clientHeight}/${L.scrollHeight}`);
+    key('ArrowLeft', 'ArrowLeft');
+    await tick(20);
+
+    key('Escape', 'Escape');
+    check('Esc 로 닫힘', !overOpen());
+    setSoloPreset('additional');
+    $('#lb-open').click();
+    await tick(20);
+    check('다시 열면 보던 보기 유지, 규칙은 추가 룰', chipOn() === 'best' && lastUrl().includes('/rest/v1/leaderboard_best?') && lastUrl().includes('rule_preset_id=eq.additional'), chipOn() + ' ' + lastUrl());
+    key('Enter', 'Enter');
+    check('Enter 로 닫힘', !overOpen());
+  } finally {
+    window.fetch = real;
+    if (overOpen()) $('#lb-close').click();
+    setSoloPreset('default');
+  }
+  return list;
+};

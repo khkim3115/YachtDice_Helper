@@ -82,6 +82,7 @@ The static front end (GitHub Pages) holds **no game authority**. All multiplayer
 - `src/lib/supabase.ts` manages an **anonymous** session (`ensureAnonSession`, idempotent). The anon key is public; security lives in RLS + RPCs. Never add the `service_role` key to client env.
 - **Graceful degradation:** if `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` are absent, `isSupabaseConfigured` is false, solo play works fully, and multiplayer UI is disabled. Local config goes in `.env.local` (gitignored); the GitHub Pages build reads them from repo **Variables** (not Secrets) in `.github/workflows/deploy.yml`.
 - Anonymous sign-ins must be enabled in the Supabase dashboard, else joining throws "Anonymous sign-ins are disabled". Korean user-facing error strings are mapped in `multiplayerStore.ts` (`ERROR_KO`).
+- **Leaderboard (#111)** has two views per rule preset: the `leaderboard` table (all records, Top 10) and the `leaderboard_best` view (one best record per nickname, compared as `lower(btrim(nickname))`). `submit_score` deletes only rows that are in neither, so other players' bests survive when one player fills the Top 10. Players are identified by nickname only (tray solo submits without a session, so `user_id` is often null). Web `src/lib/leaderboard.ts` and tray `popup.html` each have an `LB_SOURCE` map; change both.
 
 ## PWA / offline
 
