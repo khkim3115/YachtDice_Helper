@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { RULE_PRESETS } from '../core/rules';
 import type { RulePresetId } from '../core/rules';
 import { isSupabaseConfigured } from '../lib/supabase';
+import { loadMpRulePreset, saveMpRulePreset } from '../lib/mpRulePref';
 import { averageOf, bucketKey } from '../core/averageStats';
 import { useAppStore } from '../store/appStore';
 import { useGameStore } from '../store/gameStore';
@@ -30,7 +31,8 @@ export function Home() {
   const [kibitzAllowed, setKibitzAllowed] = useState(true);
   const [nudgeAllowed, setNudgeAllowed] = useState(true);
   const [maxPlayers, setMaxPlayers] = useState(4);
-  const [rulePreset, setRulePreset] = useState<RulePresetId>('default');
+  // 지난번에 만든 방의 룰로 시작(#114, 트레이와 같은 키)
+  const [rulePreset, setRulePreset] = useState<RulePresetId>(loadMpRulePreset);
   const [code, setCode] = useState('');
 
   // 멀티 추가 룰 방은 서버가 helper_allowed=false 를 강제(별도 이슈) → 토글은 기본 룰에서만.
@@ -47,7 +49,10 @@ export function Home() {
     if (!nameOk || busy) return;
     rememberName();
     const ok = await createRoom(name.trim(), helperOn, maxPlayers, rulePreset, kibitzAllowed, nudgeAllowed);
-    if (ok) setScreen('lobby');
+    if (ok) {
+      saveMpRulePreset(rulePreset);
+      setScreen('lobby');
+    }
   }
 
   async function onJoin() {

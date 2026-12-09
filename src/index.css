@@ -1459,8 +1459,29 @@ button:disabled {
   background: var(--gold-soft);
 }
 .tb-round {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   font-size: 13px;
   color: var(--muted);
+}
+/* 방 룰 칩(#114): 멀티 차례 표시줄, 결과 화면. 추가 룰은 금색으로 구분. */
+.rule-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-3);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.rule-tag.additional {
+  border-color: var(--gold);
+  color: var(--gold);
 }
 .tb-turn {
   font-size: 16px;

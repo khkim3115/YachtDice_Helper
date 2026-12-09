@@ -3,6 +3,7 @@
 import type { CategoryId, RuleConfig } from './rules';
 import { CATEGORY_IDS, LOWER_FOUR_CATEGORIES, UPPER_CATEGORIES } from './rules';
 import { capUpper } from './stateIndex';
+import { isFiveOfAKind } from './scoring';
 
 /**
  * 카테고리 → 기록된 점수. 없으면 미기록(빈 칸).
@@ -119,6 +120,11 @@ export function cappedUpperOf(card: Scorecard): number {
 /** 요트의 달인 게이트: 요트를 실제 50으로 기록했는가(추가 룰 전용 상태 비트). */
 export function yachtFiftyOf(card: Scorecard, rules: RuleConfig): boolean {
   return rules.yachtScore > 0 && (card.scores.yacht ?? -1) === rules.yachtScore;
+}
+
+/** 요트의 달인 발동 조건: 룰 켜짐, 요트 50 기록, 주사위 5개 같은 눈(#114). */
+export function yachtMasterReady(card: Scorecard, dice: readonly number[], rules: RuleConfig): boolean {
+  return rules.multiYachtBonus && yachtFiftyOf(card, rules) && isFiveOfAKind(dice);
 }
 
 /** 요트도 포커처럼 +50이 아직 달성 가능한가(하단4종 비실제 점유 없음). 추가 룰 전용 상태 비트. */

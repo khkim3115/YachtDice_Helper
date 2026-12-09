@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { selectActivePlayer, selectMySeat, useMultiplayerStore } from '../store/multiplayerStore';
+import { RuleTag } from './RuleTag';
 
 export function TurnBanner() {
   const room = useMultiplayerStore((s) => s.room);
@@ -25,7 +26,11 @@ export function TurnBanner() {
 
   return (
     <div className={`turn-banner ${isMyTurn ? 'mine' : ''}`}>
-      <span className="tb-round">라운드 {roundNum} / 12</span>
+      <span className="tb-round">
+        라운드 {roundNum} / 12
+        {/* 방 룰 늘 표시(#114) */}
+        <RuleTag preset={room.rulePreset} />
+      </span>
       <span className="tb-turn">
         {isMyTurn ? '🎯 당신의 차례!' : `${active?.displayName ?? '상대'} 님의 차례`}
         {otherTurn && room.kibitzAllowed && (

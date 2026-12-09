@@ -1696,7 +1696,7 @@ window.__ydTest.nudgetext = async () => {
   return list;
 };
 
-// ── 단계 leaderboard: 🏆 오버레이 보기 전환 — 플레이어별 최고 / 전체 기록 (#111, 270×358) ──
+// ── 단계 leaderboard: 🏆 오버레이 보기 전환, 플레이어별 최고 / 전체 기록 (#111, 270×358) ──
 // fetch 를 가로채 조회 대상(leaderboard_best / leaderboard)별로 가짜 행을 돌려줌(네트워크 없음).
 window.__ydTest.leaderboard = async () => {
   const { $, collector, key, fits, sizeOf } = window.__ydT;
@@ -1784,6 +1784,114 @@ window.__ydTest.leaderboard = async () => {
     window.fetch = real;
     if (overOpen()) $('#lb-close').click();
     setSoloPreset('default');
+  }
+  return list;
+};
+
+// ── 단계 mprule: 멀티 방 룰 늘 표시, 방 만들기 룰 기억, 추가 룰 진행 줄 (#114, 270×380) ──
+window.__ydTest.mprule = async () => {
+  const { $, collector, fits, sizeOf } = window.__ydT;
+  const { list, check } = collector();
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const saved = { rpc, from: mpc.from, channel: mpChannel, ensureAnon, enterRoom, rule: localStorage.getItem('yd_mp_rule') };
+  check('(전제) 창 270', innerWidth <= 280, innerWidth);
+
+  // 방 상태(네트워크 없음)
+  rpc = async () => null;
+  mpChannel = { send: () => Promise.resolve('ok') };
+  let srvRoom = null;
+  const srvPlayers = [
+    { id: 'p0', room_id: 'r114', user_id: 'u-me', seat: 0, display_name: '나', is_host: true, connected: true, scorecard: { scores: {} } },
+    { id: 'p1', room_id: 'r114', user_id: 'u-op', seat: 1, display_name: '상대', is_host: false, connected: true, scorecard: { scores: {} } },
+  ];
+  mpc.from = (table) => {
+    const q = {};
+    q.select = () => q; q.eq = () => q;
+    q.maybeSingle = q.order = () => Promise.resolve({ data: table === 'rooms' ? clone(srvRoom) : clone(srvPlayers), error: null });
+    return q;
+  };
+  async function enter(opts, myScores) {
+    srvRoom = Object.assign({
+      id: 'r114', code: 'RUL114', status: 'playing', helper_allowed: false, rule_preset_id: 'additional', max_players: 4, host_id: 'u-me',
+      current_seat: 0, round: 3, dice: [1, 2, 3, 4, 6], held: [false, false, false, false, false], rolls_used: 1,
+      winner_seat: null, is_tie: false, kibitz_allowed: true, nudge_allowed: true, turn_started_at: null,
+    }, opts || {});
+    srvPlayers[0].scorecard = { scores: myScores || {}, masterCells: [] };
+    mpUserId = 'u-me';
+    showScreen('mp-lobby');
+    mpRoom = { id: 'r114', status: 'lobby', code: '', dice: [], held: [], rollsUsed: 0 };
+    await refetchRoom();
+    await tick();
+  }
+  const text = (sel) => ($(sel) ? $(sel).textContent : null);
+  const shown = (sel) => !!$(sel) && !$(sel).classList.contains('hidden') && $(sel).offsetParent !== null;
+  const inWindow = (sel) => {
+    const el = $(sel);
+    const b = el && el.getBoundingClientRect();
+    return !!b && b.width > 0 && b.left >= 0 && b.right <= innerWidth + 0.5 && b.bottom <= innerHeight + 0.5;
+  };
+  const noOverflow = () => fits() && document.scrollingElement.scrollWidth <= document.scrollingElement.clientWidth;
+
+  try {
+    // 1) 게임 중 룰 칩: 추가 룰 방
+    await enter();
+    check('(전제) 멀티 게임 화면', currentScreenName() === 'mp-game', currentScreenName());
+    check('게임 중 룰 칩: 추가 룰', text('#mp-rule') === '추가 룰', text('#mp-rule'));
+    check('추가 룰 칩은 켜짐 모양(.on)', !!$('#mp-rule') && $('#mp-rule').classList.contains('on'));
+    check('룰 칩이 창 안에 보임', inWindow('#mp-rule'));
+    check('룰 칩 있는 게임 화면 넘침 없음', noOverflow(), sizeOf());
+
+    // 2) 요트도 포커처럼 진행 줄(내 점수표 기준, 0점은 실제 조합 아님)
+    await enter({}, { fourKind: 20, fullHouse: 0, smallStraight: 15 });
+    check('추가 룰 진행 줄 보임', shown('#mp-rule-hint'), text('#mp-rule-hint'));
+    check('진행 줄: 실제 조합 2/4', text('#mp-rule-hint') === '요트도 포커처럼 2/4', text('#mp-rule-hint'));
+    await enter({}, { fourKind: 20, fullHouse: 22, smallStraight: 15, largeStraight: 30 });
+    check('4종 완성: ✓ +50', text('#mp-rule-hint') === '요트도 포커처럼 4/4 ✓ +50', text('#mp-rule-hint'));
+    check('진행 줄 있는 게임 화면 넘침 없음', noOverflow(), sizeOf());
+    check('진행 줄이 창 안에 보임', inWindow('#mp-rule-hint'));
+
+    // 3) 기본 룰 방: 칩은 기본 룰, 진행 줄 없음
+    await enter({ rule_preset_id: 'default' }, { fourKind: 20 });
+    check('기본 룰 방 칩: 기본 룰', text('#mp-rule') === '기본 룰', text('#mp-rule'));
+    check('기본 룰 칩은 꺼짐 모양', !!$('#mp-rule') && !$('#mp-rule').classList.contains('on'));
+    check('기본 룰 방은 진행 줄 없음', !shown('#mp-rule-hint'));
+
+    // 4) 결과 화면 룰 칩(실제 경로: 게임 중 → 서버 종료 → 결과)
+    await enter({}, { fourKind: 20 });
+    Object.assign(srvRoom, { status: 'finished', round: 12, current_seat: null, winner_seat: 0, dice: [], held: [], rolls_used: 0 });
+    await refetchRoom();
+    await tick();
+    check('(전제) 결과 화면', currentScreenName() === 'mp-over', currentScreenName());
+    check('결과 화면 룰 칩: 추가 룰', text('#mp-over-rule') === '추가 룰', text('#mp-over-rule'));
+    check('결과 화면 룰 칩이 창 안에 보임', inWindow('#mp-over-rule'));
+    check('결과 화면 넘침 없음', noOverflow(), sizeOf());
+
+    // 5) 방 만들기 룰 기억(웹과 같은 키 yd_mp_rule)
+    check('loadMpCreatePreset 정의됨', typeof loadMpCreatePreset === 'function');
+    check('방 만들기 칩이 지금 고른 룰을 보여 줌', text('#mp-rule-toggle') === RULE_KO[mpCreatePreset], text('#mp-rule-toggle') + ' / ' + mpCreatePreset);
+    let created = null;
+    ensureAnon = async () => 'u-me';
+    rpc = async (name, p) => { created = p; return { room_id: 'r114', code: 'RUL114' }; };
+    enterRoom = async () => {};
+    $('#mp-name').value = '나';
+    if (mpCreatePreset !== 'additional') $('#mp-rule-toggle').click();
+    await mpCreate();
+    check('추가 룰로 만들면 기억', !!created && created.p_rule_preset === 'additional' && localStorage.getItem('yd_mp_rule') === 'additional', JSON.stringify(created) + ' / ' + localStorage.getItem('yd_mp_rule'));
+    check('기억한 룰을 다시 읽음', typeof loadMpCreatePreset === 'function' && loadMpCreatePreset() === 'additional');
+    $('#mp-rule-toggle').click(); // 기본 룰로
+    await mpCreate();
+    check('기본 룰로 만들면 기본 룰 기억', localStorage.getItem('yd_mp_rule') === 'default', localStorage.getItem('yd_mp_rule'));
+    localStorage.setItem('yd_mp_rule', 'weird');
+    check('모르는 값은 기본 룰', typeof loadMpCreatePreset === 'function' && loadMpCreatePreset() === 'default');
+  } finally {
+    rpc = saved.rpc; mpc.from = saved.from; mpChannel = saved.channel; ensureAnon = saved.ensureAnon; enterRoom = saved.enterRoom;
+    if (saved.rule === null) localStorage.removeItem('yd_mp_rule'); else localStorage.setItem('yd_mp_rule', saved.rule);
+    try { localStorage.removeItem('yd_mp_code'); } catch (_) {}
+    mpResetSocial();
+    mpResultOpen = false; mpResult = null;
+    mpRoom = null; mpPlayers = []; mySeat = null; mpUserId = null;
+    showScreen('mp-lobby');
   }
   return list;
 };

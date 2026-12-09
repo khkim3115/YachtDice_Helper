@@ -6,6 +6,7 @@ import { useAppStore } from '../store/appStore';
 import { useMultiplayerStore } from '../store/multiplayerStore';
 import { loadStats } from '../store/averageStorage';
 import { SubmitScoreModal } from './SubmitScoreModal';
+import { RuleTag } from './RuleTag';
 
 export function MpGameOver() {
   const setScreen = useAppStore((s) => s.setScreen);
@@ -48,6 +49,7 @@ export function MpGameOver() {
     <div className="gameover">
       <div className="gameover-card">
         <h2>게임 종료</h2>
+        <RuleTag preset={room.rulePreset} />
         <div className="final-score">{ranked[0]?.total ?? 0}</div>
         <div className="compare">
           {room.isTie ? '무승부!' : `🏆 ${ranked[0]?.p.displayName ?? ''} 승리`}
