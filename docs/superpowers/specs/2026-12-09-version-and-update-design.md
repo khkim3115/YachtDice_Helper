@@ -33,7 +33,8 @@
 - 주기 확인: `useRegisterSW({ onRegisteredSW })` 에서 30분마다, 창이 다시 보일 때(5분 간격 제한) `registration.update()`. 오프라인이거나 설치 중이면 건너뜀(vite-plugin-pwa 문서의 주기 확인 예).
 - 상태 공유: `src/store/updateStore.ts`(zustand). `swActive`, `needRefresh`, `checking`, 적용, 지금 확인, 자동 적용 보류(hold) 수.
 - 안전 판단(`src/lib/autoUpdate.ts`, 순수 함수, 단위 테스트):
-  - `isSafeToReload`: 멀티 방에 있지 않고, 솔로 게임 진행 중이 아니며(시작했고 아직 안 끝남, 또는 결과 창이 열려 있음. 홈에 나가 있어도 메모리에 남아 이어 할 수 있어서 화면과 상관없이 봄), 화면이 홈, 리더보드, 솔로 중 하나. 보류(hold)가 있으면 안전하지 않음.
+  - `soloInProgress`: 시작했고 아직 안 끝났으면 어느 화면이든(홈에 나가 있어도 메모리에 남아 이어 할 수 있음). 끝났어도 결과 창이 열려 있거나(리더보드 등록) 솔로 화면에서 끝난 점수판을 보고 있으면 진행 중.
+  - `isSafeToReload`: 멀티 방에 있지 않고, 솔로 진행 중이 아니며, 화면이 홈, 리더보드, 솔로 중 하나. 보류(hold)가 있으면 안전하지 않음.
   - `shouldAutoApply`: 새 버전 대기 중이고 안전할 때, 창이 숨겨졌거나(다른 탭, 최소화) 화면 이동이나 새 게임으로 안전한 상태에 막 들어온 순간.
 - 적용 전에 지금 화면을 `sessionStorage['yd_resume_screen']` 에 남기고, 새로고침 뒤 그 화면(홈, 솔로, 리더보드)으로 돌아옴. 자동 적용했으면 "새 버전(vX)으로 업데이트했어요" 토스트.
 - 적용은 `updateServiceWorker(true)` 와 함께 `controllerchange` 때 직접 새로고침함. workbox-window 는 처음 등록할 때 이미 서비스 워커가 페이지를 맡고 있던 경우에만 새로고침해서, 첫 방문 세션에서는 새 버전이 켜져도 화면이 그대로였음(검증 중 발견, 기존 '업데이트' 버튼도 같은 문제).

@@ -16,6 +16,15 @@ export interface ReloadContext {
   holds: number;
 }
 
+/**
+ * 솔로 게임 진행 중인가. 시작했고 아직 안 끝났으면 어느 화면이든(홈에 나가도 메모리에 남아 이어 함).
+ * 끝났어도 결과 창이 열려 있거나(리더보드 등록) 솔로 화면에서 끝난 점수판을 보고 있으면 진행 중으로 봄.
+ */
+export function soloInProgress(s: { started: boolean; over: boolean; resultOpen: boolean; screen: Screen }): boolean {
+  if (!s.started) return false;
+  return !s.over || s.resultOpen || s.screen === 'solo';
+}
+
 /** 지금 새로고침해도 잃는 것이 없는가. */
 export function isSafeToReload(c: ReloadContext): boolean {
   if (c.inRoom || c.holds > 0 || c.soloActive) return false;

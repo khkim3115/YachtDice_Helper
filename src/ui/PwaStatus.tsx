@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { filledCount, isGameOver } from '../core/gameState';
 import { LATEST_VERSION } from '../data/changelog';
-import { enteredSafe, isSafeToReload, shouldAutoApply, type SafeMark } from '../lib/autoUpdate';
+import { enteredSafe, isSafeToReload, shouldAutoApply, soloInProgress, type SafeMark } from '../lib/autoUpdate';
 import { useAppStore } from '../store/appStore';
 import { useGameStore } from '../store/gameStore';
 import { useMultiplayerStore } from '../store/multiplayerStore';
@@ -95,11 +95,15 @@ export function PwaStatus() {
 
   // 자동 적용: 안전할 때만, 창이 숨겨졌거나 안전한 상태로 막 들어온 순간
   const screen = useAppStore((s) => s.screen);
-  // 솔로 진행 중: 시작했고 아직 안 끝남, 또는 끝났지만 결과 창(리더보드 등록)이 열려 있음
-  const soloActive = useGameStore((s) => {
-    const started = filledCount(s.card) > 0 || s.rollsUsed > 0;
-    return started && (!isGameOver(s.card) || s.resultOpen);
-  });
+  // 솔로 진행 중(soloInProgress): 하는 중, 결과 창이 열려 있음, 솔로 화면에서 끝난 점수판을 보는 중
+  const soloActive = useGameStore((s) =>
+    soloInProgress({
+      started: filledCount(s.card) > 0 || s.rollsUsed > 0,
+      over: isGameOver(s.card),
+      resultOpen: s.resultOpen,
+      screen,
+    }),
+  );
   const inRoom = useMultiplayerStore((s) => s.room !== null);
   const holds = useUpdateStore((s) => s.holds);
   const safe = isSafeToReload({ screen, soloActive, inRoom, holds });

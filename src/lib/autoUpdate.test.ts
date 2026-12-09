@@ -1,8 +1,28 @@
 // 웹 자동 업데이트 판단(#113): 게임 중이 아닐 때만, 사용자 눈앞에서 갑자기 새로고침하지 않게.
 import { describe, expect, it } from 'vitest';
-import { enteredSafe, isSafeToReload, resumeScreen, shouldAutoApply } from './autoUpdate';
+import { enteredSafe, isSafeToReload, resumeScreen, shouldAutoApply, soloInProgress } from './autoUpdate';
 
 const base = { screen: 'home' as const, soloActive: false, inRoom: false, holds: 0 };
+
+describe('soloInProgress', () => {
+  const s = { started: true, over: false, resultOpen: false, screen: 'solo' as const };
+  it('시작 전이면 아님', () => {
+    expect(soloInProgress({ ...s, started: false })).toBe(false);
+  });
+  it('하는 중이면 어느 화면이든 진행 중', () => {
+    expect(soloInProgress(s)).toBe(true);
+    expect(soloInProgress({ ...s, screen: 'home' })).toBe(true);
+  });
+  it('끝났어도 결과 창이 열려 있으면 진행 중(리더보드 등록)', () => {
+    expect(soloInProgress({ ...s, over: true, resultOpen: true, screen: 'solo' })).toBe(true);
+  });
+  it('끝난 점수판을 솔로 화면에서 보고 있으면 진행 중', () => {
+    expect(soloInProgress({ ...s, over: true, resultOpen: false, screen: 'solo' })).toBe(true);
+  });
+  it('끝난 게임을 두고 다른 화면으로 나가면 아님', () => {
+    expect(soloInProgress({ ...s, over: true, resultOpen: false, screen: 'home' })).toBe(false);
+  });
+});
 
 describe('isSafeToReload', () => {
   it('홈, 리더보드는 안전', () => {
