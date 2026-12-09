@@ -72,9 +72,10 @@ VITE_SUPABASE_ANON_KEY=<anon public key>
 이며, 각 기록 옆 **모드 배지(솔로/멀티/데스크톱)** 로 출처를 구분합니다.
 **헬퍼를 쓰지 않고 달성한 점수만** 등록 대상입니다(솔로/멀티 게임 종료 화면에서 닉네임과 함께 등록).
 
+- **보기**: **플레이어별 최고**(기본, 닉네임마다 최고 기록 1개)와 **전체 기록** 중 골라 봄. 닉네임은 대소문자, 앞뒤 공백을 무시하고 같은 사람으로 묶음(`leaderboard_best` 뷰).
 - **정렬**: 점수 내림차순, 동점은 먼저 등록한 순(`created_at` 오름차순)으로 상위 10개.
 - **권위**: 읽기는 공개(anon select)지만 쓰기는 `SECURITY DEFINER` `submit_score` RPC 로만 — 클라이언트
-  직접 insert/update/delete 는 RLS 로 차단됩니다. RPC 가 제출 후 Top10 초과분을 정리해 항상 10개만 유지합니다.
+  직접 insert/update/delete 는 RLS 로 차단됩니다. RPC 가 제출 후 규칙별로 전체 Top 10 과 닉네임별 최고 기록만 남기고 나머지를 지움.
 - 멀티플레이와 **같은 Supabase 설정**(`VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`)을 사용합니다.
   값이 없으면 리더보드도 비활성화됩니다.
 

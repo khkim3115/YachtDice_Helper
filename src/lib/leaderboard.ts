@@ -7,6 +7,12 @@ import { supabase, isSupabaseConfigured } from './supabase';
 
 export type LbMode = 'solo' | 'multi' | 'desktop';
 
+/** 보기: 플레이어(닉네임)별 최고 기록 1개씩 / 전체 기록(#111). */
+export type LbView = 'best' | 'all';
+
+// 보기별 조회 대상. leaderboard_best 는 닉네임(대소문자, 앞뒤 공백 무시)별 최고 기록 뷰.
+const LB_SOURCE: Record<LbView, string> = { best: 'leaderboard_best', all: 'leaderboard' };
+
 export interface LbEntry {
   nickname: string;
   score: number;
@@ -15,10 +21,13 @@ export interface LbEntry {
 }
 
 /** 규칙(rule_preset)별 점수 desc, 동점은 먼저 등록한 순으로 상위 10개. */
-export async function fetchTopScores(rulePreset: RulePresetId = 'default'): Promise<LbEntry[]> {
+export async function fetchTopScores(
+  rulePreset: RulePresetId = 'default',
+  view: LbView = 'all',
+): Promise<LbEntry[]> {
   if (!isSupabaseConfigured) return [];
   const { data, error } = await supabase
-    .from('leaderboard')
+    .from(LB_SOURCE[view])
     .select('nickname, score, mode, created_at')
     .eq('rule_preset_id', rulePreset)
     .order('score', { ascending: false })

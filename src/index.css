@@ -811,6 +811,29 @@ button:disabled {
   background: var(--surface-3);
   color: var(--text);
 }
+/* 보기 전환(#111): 규칙 탭 아래의 작은 분할 버튼. */
+.lb-views {
+  display: flex;
+  margin: -4px 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  padding: 3px;
+}
+.lb-view {
+  flex: 1;
+  padding: 6px 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 13px;
+}
+.lb-view.active {
+  background: var(--surface-3);
+  color: var(--text);
+}
 
 /* ── 게임 오버 ──────────────────────────────────────── */
 .gameover {

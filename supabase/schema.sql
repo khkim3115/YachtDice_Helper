@@ -468,6 +468,7 @@ end $$;
 
 -- ── 리더보드(규칙별 Top10 랭킹) ──────────────────────────────────────────
 -- 규칙 프리셋(기본/추가)별로 분리된 보드. mode(solo/multi/desktop)는 배지로만 표시.
+-- 보기 두 가지(#111): 전체 기록 Top 10 은 이 테이블, 플레이어별 최고 기록은 leaderboard_best 뷰.
 -- 읽기는 공개(select), 쓰기는 submit_score RPC 만. 솔로·데스크톱은 서버 검증 불가(캐주얼).
 -- score CHECK: 추가 룰은 요트의 달인 보너스로 기본 룰보다 크게 높아질 수 있어 상한 2000.
 create table public.leaderboard (
@@ -488,7 +489,7 @@ create policy leaderboard_select_public on public.leaderboard
 revoke insert, update, delete on public.leaderboard from anon, authenticated;
 grant  select on public.leaderboard to anon, authenticated;
 
--- 점수 제출 + 규칙별 Top10 초과분 정리. anon/authenticated 모두 호출 가능.
+-- 점수 제출 + 규칙별 정리(전체 Top 10, 닉네임별 최고 기록만 남김, #111). anon/authenticated 모두 호출 가능.
 create or replace function public.submit_score(
   p_nickname text, p_score int, p_mode text, p_rule_preset text default 'default')
 returns void language plpgsql security definer set search_path = public as $$
@@ -501,15 +502,28 @@ begin
   if preset not in ('default','additional') then raise exception 'invalid rule preset'; end if;
   insert into public.leaderboard(user_id, nickname, score, mode, rule_preset_id)
     values (auth.uid(), left(p_nickname,24), p_score, p_mode, preset);
-  -- 규칙(rule_preset_id)별로 점수 desc·동점 먼저 등록 순(created_at asc) Top10 만 남기고 삭제.
+  -- 규칙별로 전체 Top 10(점수 desc, 먼저 등록 순)도 아니고 그 닉네임의 최고 기록도 아닌 행만 삭제.
+  -- 닉네임은 대소문자, 앞뒤 공백 무시(leaderboard_best 와 같은 기준).
   delete from public.leaderboard where id in (
     select id from (
-      select id, row_number() over (
-        partition by rule_preset_id order by score desc, created_at asc
-      ) as rn from public.leaderboard
-    ) t where t.rn > 10
+      select id,
+        row_number() over (
+          partition by rule_preset_id order by score desc, created_at asc) as rn_all,
+        row_number() over (
+          partition by rule_preset_id, lower(btrim(nickname)) order by score desc, created_at asc) as rn_nick
+      from public.leaderboard
+    ) t where t.rn_all > 10 and t.rn_nick > 1
   );
 end $$;
+
+-- 플레이어별 최고 기록 보드(#111). 규칙, 닉네임별 1행, 동점이면 먼저 등록한 기록. 호출자 권한(RLS)으로 읽음.
+create or replace view public.leaderboard_best with (security_invoker = true) as
+  select distinct on (rule_preset_id, lower(btrim(nickname)))
+         nickname, score, mode, rule_preset_id, created_at
+    from public.leaderboard
+   order by rule_preset_id, lower(btrim(nickname)), score desc, created_at asc;
+revoke all on public.leaderboard_best from anon, authenticated;
+grant  select on public.leaderboard_best to anon, authenticated;
 
 -- ── 사용자 피드백(버그/건의/기타) ────────────────────────────────────────
 -- 인앱 폼 → submit_feedback RPC 만 쓰기 가능. 읽기는 완전 비공개(SELECT 정책 없음)

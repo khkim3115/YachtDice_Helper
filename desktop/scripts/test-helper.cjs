@@ -15,7 +15,7 @@ const SCALE = process.env.YD_SCALE || ''; // 화면 배율(1, 2, 3 등). 비면 
 let dprSeen = null; // 창에서 실제로 읽은 devicePixelRatio(요약 줄 표시용)
 const SOLO = [270, 358]; // main.js SOLO_W/SOLO_H
 const MP = [270, 380]; // main.js MP_W/MP_H
-const PHASES = [['solo', SOLO], ['governance', SOLO], ['mp', MP], ['handoff', MP], ['mphold', MP], ['mplobby', MP], ['keys', SOLO], ['keysmp', MP], ['nudgetext', MP], ['mplong', MP], ['polish', MP], ['chatside', MP], ['social', MP], ['mpreentry', MP], ['kibitzhold', MP]];
+const PHASES = [['solo', SOLO], ['governance', SOLO], ['mp', MP], ['handoff', MP], ['mphold', MP], ['mplobby', MP], ['keys', SOLO], ['keysmp', MP], ['nudgetext', MP], ['mplong', MP], ['polish', MP], ['chatside', MP], ['social', MP], ['mpreentry', MP], ['kibitzhold', MP], ['leaderboard', SOLO]];
 
 let done = false;
 function finish(report) {
