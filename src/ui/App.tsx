@@ -9,7 +9,6 @@ import { TrayPanel } from './TrayPanel';
 import { Scorecard } from './Scorecard';
 import { HelperPanel } from './HelperPanel';
 import { GameOver } from './GameOver';
-import { PwaStatus } from './PwaStatus';
 
 export default function App() {
   const card = useGameStore((s) => s.card);
@@ -79,7 +78,6 @@ export default function App() {
       </div>
 
       {gameOver && resultOpen && <GameOver />}
-      <PwaStatus />
     </div>
   );
 }

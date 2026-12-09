@@ -15,7 +15,7 @@ const SCALE = process.env.YD_SCALE || ''; // 화면 배율(1, 2, 3 등). 비면 
 let dprSeen = null; // 창에서 실제로 읽은 devicePixelRatio(요약 줄 표시용)
 const SOLO = [270, 358]; // main.js SOLO_W/SOLO_H
 const MP = [270, 380]; // main.js MP_W/MP_H
-const PHASES = [['solo', SOLO], ['governance', SOLO], ['mp', MP], ['handoff', MP], ['mphold', MP], ['mplobby', MP], ['keys', SOLO], ['keysmp', MP], ['nudgetext', MP], ['mprule', MP], ['mplong', MP], ['polish', MP], ['chatside', MP], ['social', MP], ['mpreentry', MP], ['kibitzhold', MP], ['leaderboard', SOLO]];
+const PHASES = [['solo', SOLO], ['governance', SOLO], ['mp', MP], ['handoff', MP], ['mphold', MP], ['mplobby', MP], ['keys', SOLO], ['keysmp', MP], ['nudgetext', MP], ['mprule', MP], ['mplong', MP], ['polish', MP], ['chatside', MP], ['social', MP], ['mpreentry', MP], ['kibitzhold', MP], ['leaderboard', SOLO], ['update', SOLO]];
 
 let done = false;
 function finish(report) {
@@ -52,7 +52,14 @@ app.whenReady().then(async () => {
     win.setSize(show ? 410 : 270, win.getSize()[1]);
     win.webContents.executeJavaScript('window.__ydSideReq = ' + (show ? 'true' : 'false')).catch(() => {});
   });
+  // 팝업의 업데이트 버튼(#113): main.js 대신 요청 수만 페이지(window.__ydInstallReq)에 남김
+  ipcMain.on('yd-install-update', () => {
+    if (win.isDestroyed()) return;
+    win.webContents.executeJavaScript('window.__ydInstallReq = (window.__ydInstallReq || 0) + 1').catch(() => {});
+  });
   await win.loadFile(path.join(DESKTOP, 'popup.html'));
+  // main.js 처럼 로드 뒤 버전, 업데이트 상태를 보냄(update 단계가 preload onUpdate 연결을 확인)
+  win.webContents.send('yd-update', { current: '9.9.9', status: 'latest', newVersion: null, action: null });
   // 마지막 식이 함수라 결과 직렬화가 실패하지 않도록 끝에 true 를 붙인다.
   await win.webContents.executeJavaScript(fs.readFileSync(path.join(__dirname, 'test-helper.page.js'), 'utf8') + '\n;true');
   const results = [];

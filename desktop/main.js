@@ -2,10 +2,11 @@
 // - 트레이 상주. 트레이 클릭 → 작은 네이티브 메뉴. '플레이'를 누르면 트레이 위에 아주 작은
 //   검정 팝업이 떠서 그 안에서 최소 기능 싱글플레이 요트다이스를 한다(자립형 popup.html).
 // - 바깥 클릭 시 팝업 숨김. 부팅 시 자동 실행(첫 실행 기본 ON). 완전 오프라인.
-const { app, BrowserWindow, Tray, Menu, nativeImage, shell, screen, ipcMain } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, shell, screen, ipcMain, net } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const fs = require('node:fs');
 const path = require('node:path');
+const updInfo = require('./update-info.cjs'); // 버전, 업데이트 표시 로직(#113)
 
 const POPUP = path.join(__dirname, 'popup.html');
 const ICON_PATH = app.isPackaged
@@ -47,6 +48,7 @@ let updateReady = false; // 다운로드 완료 → 설치 가능(진행 이벤�
 let pendingUpdateVersion = null; // 설치 가능한 신버전(설치 항목 라벨용)
 let updateCheckTimer = null; // 1시간 재확인 인터벌 핸들(다운로드 완료 시 정리)
 let autoUpdaterActive = false; // setupAutoUpdater 가 실제 활성화됐는지(개발 모드 no-op 검증 지점)
+let macLatest = null; // macOS: GitHub 최신 릴리스의 트레이 버전(#113). 확인 못 했으면 null
 app.isQuitting = false;
 
 if (!app.requestSingleInstanceLock()) {
@@ -95,6 +97,15 @@ if (!app.requestSingleInstanceLock()) {
     createTray();
     createWindow(); // 미리 로드(빠른 첫 오픈), 메뉴에서 띄운다.
     setupAutoUpdater(); // 설치본에서만 동작(개발 모드는 no-op)
+    setupMacReleaseCheck(); // macOS 설치본: 새 릴리스 알림(#113)
+  });
+
+  // 팝업의 업데이트 버튼(#113): Windows 는 받아 둔 업데이트 설치(재시작), macOS 는 dmg 받기.
+  // 표시 상태와 같은 판단(update-info)을 다시 거쳐, 할 일이 없으면 아무것도 안 함.
+  ipcMain.on('yd-install-update', () => {
+    const v = currentUpdateView();
+    if (v.action === 'install') autoUpdater.quitAndInstall();
+    else if (v.action === 'download') shell.openExternal(updInfo.MAC_DMG_URL);
   });
 
   app.on('window-all-closed', () => {});
@@ -135,6 +146,7 @@ function createWindow() {
     console.log('[yd] loaded:', win.webContents.getURL());
     win.webContents.send('yd-theme', themeOf(readSettings())); // 메인(settings.json)이 단일 출처 — 렌더러에 푸시
     win.webContents.send('yd-opacity', opacityOf(readSettings())); // 슬라이더 초기값 복원
+    pushUpdateView(); // 버전, 업데이트 표시(#113)
     if (process.env.YD_SMOKE) {
       const js = (s) => win.webContents.executeJavaScript(s).catch(() => 'err');
       (async () => {
@@ -309,16 +321,16 @@ function createTray() {
   let img = nativeImage.createFromPath(ICON_PATH);
   if (!img.isEmpty()) img = img.resize({ width: 32, height: 32 });
   tray = new Tray(img.isEmpty() ? nativeImage.createEmpty() : img);
-  tray.setToolTip('Yacht Dice');
+  tray.setToolTip(updInfo.trayLabel(app.getVersion())); // 지금 버전(#113)
   tray.on('click', () => tray.popUpContextMenu());
   rebuildTrayMenu();
 }
 
 // 트레이 메뉴 템플릿(평면 배열). Electron 의존 값(자동실행·테마·업데이트 상태)을 인자로 받아 메뉴 구성과
 // 분리한다 — 상태를 주입해 항목 집합을 따로 점검할 수 있다. update 에 따라 업데이트 항목 집합이 달라진다.
-function buildTrayTemplate({ autoOn, isLight, pinned, hasCustomPos, update }) {
+function buildTrayTemplate({ autoOn, isLight, pinned, hasCustomPos, update, version, macNew }) {
   const items = [
-    { label: 'Yacht Dice', enabled: false },
+    { label: updInfo.trayLabel(version), enabled: false }, // 지금 버전 표시(#113)
     { type: 'separator' },
     { label: '싱글플레이', click: () => showPanel('solo') },
     { label: '멀티플레이', click: () => showPanel('mp') },
@@ -383,6 +395,11 @@ function buildTrayTemplate({ autoOn, isLight, pinned, hasCustomPos, update }) {
     });
     items.push({ type: 'separator' });
   }
+  // macOS: 자동 설치는 못 하니 새 릴리스가 있으면 dmg 받기(#113)
+  if (macNew) {
+    items.push({ label: `📥 새 버전 v${macNew} 받기`, click: () => shell.openExternal(updInfo.MAC_DMG_URL) });
+    items.push({ type: 'separator' });
+  }
   items.push({
     label: '종료',
     click: () => {
@@ -403,8 +420,49 @@ function rebuildTrayMenu() {
     // 설치본에서만 업데이트 항목 노출. app.isPackaged 는 실행 내내 불변이라 init 순서와 무관(=autoUpdaterActive 보다 안전).
     // 자동 업데이트 항목은 Windows 설치본에서만(mac 은 서명·공증 없어 electron-updater 비활성).
     update: { enabled: app.isPackaged && process.platform === 'win32', state: updateState, ready: updateReady, version: pendingUpdateVersion },
+    version: app.getVersion(),
+    macNew: currentUpdateView().action === 'download' ? macLatest : null,
   });
   tray.setContextMenu(Menu.buildFromTemplate(template));
+  pushUpdateView(); // 업데이트 상태가 바뀌는 곳은 모두 여기를 거침 → 팝업에도 같이 알림
+}
+
+// 팝업에 보낼 버전, 업데이트 표시 상태(#113). 계산은 update-info.cjs.
+function currentUpdateView() {
+  return updInfo.updateView({
+    current: app.getVersion(),
+    packaged: app.isPackaged,
+    platform: process.platform,
+    state: updateState,
+    ready: updateReady,
+    readyVersion: pendingUpdateVersion,
+    macLatest,
+  });
+}
+function pushUpdateView() {
+  if (win && !win.isDestroyed()) win.webContents.send('yd-update', currentUpdateView());
+}
+
+// macOS: 서명이 없어 자동 업데이트 대신 최신 릴리스 버전만 확인(시작 때, 6시간마다). 실패는 조용히 넘어감.
+function setupMacReleaseCheck() {
+  if (!app.isPackaged || process.platform === 'win32' || process.env.YD_SMOKE) return;
+  const check = async () => {
+    try {
+      const res = await net.fetch(updInfo.LATEST_RELEASE_API, {
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'YachtDice-Tray' },
+      });
+      if (!res.ok) return;
+      const v = updInfo.releaseVersion(await res.json());
+      if (v && v !== macLatest) {
+        macLatest = v;
+        rebuildTrayMenu();
+      }
+    } catch {
+      // 오프라인, 레이트리밋 등
+    }
+  };
+  check();
+  setInterval(check, 6 * 60 * 60 * 1000);
 }
 
 // 위치 고정(핀) 토글 — settings.pinned 에 저장하고 미러를 갱신(blur 핸들러가 즉시 반영).

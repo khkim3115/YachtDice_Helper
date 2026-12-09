@@ -55,6 +55,8 @@ electron-builder 의 `beforePack` 훅(`scripts/before-pack.cjs`)이 패키지 �
 - **자동 업데이트 없음** — electron-updater 는 코드 서명+공증이 필요한데 무료 배포라 둘 다 없습니다. `setupAutoUpdater()`
   가 mac 에선 즉시 반환하고 트레이 메뉴의 업데이트 항목도 숨깁니다. 새 버전은 **웹 홈의 macOS 다운로드 카드**에서
   `.dmg` 를 다시 받습니다(웹 홈 링크는 `releases/latest/download/YachtDice-Tray.dmg` 고정).
+  대신 설치본은 시작 때와 6시간마다 GitHub 최신 릴리스 버전을 확인해, 새 버전이 있으면 트레이 메뉴 '📥 새 버전 vX 받기'와
+  팝업 도움말(?)의 '받기' 버튼으로 dmg 를 받게 함(#113, `update-info.cjs`).
 - **Dock 아이콘 숨김**(`app.dock.hide()`) — 메뉴 막대 전용 디스크리트 앱.
 - **스크린세이버 레벨 alwaysOnTop** — 전체화면 앱 위에도 뜨도록.
 - **로그인 시 자동 실행**(`openAsHidden`), 자동 실행 메뉴 라벨은 OS별로 다릅니다.
@@ -108,6 +110,8 @@ npm run test:helper  # 헬퍼 렌더러 테스트. 숨은 창에서 실제 popup
 다운로드가 끝나면 트레이 메뉴에 **📥 업데이트 설치** 항목이 생기며, **사용자가 누를 때만** 재시작·설치합니다 —
 멀티 게임 중 방 상태가 갑자기 사라지지 않도록 **자동 재시작은 하지 않습니다**(Windows 토스트도 없음).
 
+- **버전 표시(#113)**: 트레이 메뉴 맨 위와 툴팁이 'Yacht Dice vX.Y.Z'. 팝업은 도움말(?) 아래 줄에 지금 버전과 상태를 보여 주고,
+  받아 둔 새 버전이 있으면 ? 버튼에 점이 찍히며 '설치하고 다시 시작' 버튼으로 바로 설치할 수 있음.
 - **개발 모드(`npm start`)에선 비활성**입니다 — `app.isPackaged` 가 true 인 설치본에서만 동작합니다.
 - 버전 비교는 `package.json` 의 `version`(semver) 기준이므로, 새 릴리스를 낼 땐 **버전을 반드시 올려야** 합니다.
 - 동작 전제는 릴리스에 `latest.yml` 이 함께 올라가는 것입니다(위 *배포* 참고). 릴리스 태그 규약은 `tray-vX.Y.Z`.

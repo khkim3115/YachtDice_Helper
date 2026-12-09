@@ -1895,3 +1895,61 @@ window.__ydTest.mprule = async () => {
   }
   return list;
 };
+
+// ── 단계 update: 버전, 업데이트 표시 (#113, 270×358) ──
+// 하네스 메인(test-helper.cjs)이 로드 직후 yd-update 로 9.9.9 를 보내고, 설치 요청(yd-install-update)을 __ydInstallReq 로 셈.
+window.__ydTest.update = async () => {
+  const { $, collector, fits, sizeOf } = window.__ydT;
+  const { list, check } = collector();
+  const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
+  const text = () => ($('#app-ver-text') ? $('#app-ver-text').textContent : null);
+  const btn = () => $('#app-ver-btn');
+  const btnShown = () => !!btn() && !btn().classList.contains('hidden') && btn().offsetParent !== null;
+  const dots = () => [...document.querySelectorAll('.keys-hint')].map((b) => b.classList.contains('upd'));
+
+  enterSolo();
+  check('applyUpdateView 정의됨', typeof applyUpdateView === 'function');
+  // 1) 메인이 보낸 상태(preload onUpdate 연결)
+  openKeysHelp();
+  await tick(20);
+  check('메인이 보낸 버전이 도움말에 보임(onUpdate 연결)', (text() || '').includes('v9.9.9') && (text() || '').includes('최신 버전'), text());
+  check('최신이면 버튼 없음', !btnShown());
+  check('최신이면 ? 점 없음', dots().every((d) => !d), dots().join());
+  check('버전 줄 있는 도움말 스크롤 없음', fits(), sizeOf());
+  closeKeysHelp();
+  if (typeof applyUpdateView !== 'function') return list;
+
+  // 2) Windows: 받아 둔 새 버전 → 설치하고 다시 시작
+  applyUpdateView({ current: '0.14.0', status: 'ready', newVersion: '0.15.0', action: 'install' });
+  check('새 버전이 있으면 솔로 ? 에 점', $('#keys-hint-solo').classList.contains('upd'));
+  check('멀티 ? 에도 점', $('#keys-hint-mp').classList.contains('upd'));
+  openKeysHelp();
+  await tick(20);
+  check('준비된 새 버전 문구', (text() || '').includes('v0.14.0') && (text() || '').includes('새 버전 v0.15.0'), text());
+  check('설치 버튼', btnShown() && btn().textContent === '설치하고 다시 시작', btn() && btn().textContent);
+  const b = btn().getBoundingClientRect();
+  const cx = b.left + b.width / 2, cy = b.top + b.height / 2;
+  check('설치 버튼이 창 안, 가려지지 않음', b.right <= innerWidth + 0.5 && b.bottom <= innerHeight + 0.5 && document.elementFromPoint(cx, cy) === btn(), `${Math.round(b.right)},${Math.round(b.bottom)} / ${innerWidth}x${innerHeight}`);
+  const before = window.__ydInstallReq || 0;
+  btn().dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: cx, clientY: cy }));
+  await tick(150);
+  check('설치 요청이 메인에 감(yd-install-update)', (window.__ydInstallReq || 0) === before + 1, window.__ydInstallReq);
+  check('새 버전 줄 있는 도움말 스크롤 없음', fits(), sizeOf());
+  closeKeysHelp();
+
+  // 3) macOS: 새 릴리스 → 받기
+  applyUpdateView({ current: '0.14.0', status: 'available', newVersion: '0.15.0', action: 'download' });
+  openKeysHelp();
+  await tick(20);
+  check('맥 새 버전 문구, 받기 버튼', (text() || '').includes('새 버전 v0.15.0') && btnShown() && btn().textContent === '받기', text() + ' / ' + (btn() && btn().textContent));
+  closeKeysHelp();
+
+  // 4) 진행 상태와 개발 실행
+  const cases = [['checking', '업데이트 확인 중'], ['downloading', '새 버전 받는 중'], ['unknown', '업데이트 확인 못 함'], ['dev', '개발 실행']];
+  for (const [status, want] of cases) {
+    applyUpdateView({ current: '0.14.0', status, newVersion: null, action: null });
+    check(`상태 ${status}: '${want}', 버튼, 점 없음`, (text() || '').includes(want) && !btnShown() && dots().every((d) => !d), text());
+  }
+  applyUpdateView({ current: '0.14.0', status: 'latest', newVersion: null, action: null });
+  return list;
+};

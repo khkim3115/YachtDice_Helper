@@ -17,6 +17,7 @@ import {
 } from '../lib/feedback';
 import { useAppStore } from '../store/appStore';
 import { useGameStore } from '../store/gameStore';
+import { useUpdateStore } from '../store/updateStore';
 
 const KINDS: FeedbackKind[] = ['bug', 'feature', 'other'];
 
@@ -44,6 +45,9 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // 열려 있는 동안은 새 버전 자동 적용(새로고침) 보류, 입력 중인 글 보호(#113)
+  useEffect(() => useUpdateStore.getState().hold(), []);
 
   // ESC 로 닫기(기존 모달과 동일).
   useEffect(() => {
