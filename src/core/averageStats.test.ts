@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   MIN_PARTIAL_CATEGORIES, AVG_BUCKET_KEYS, bucketKey, emptyBucket, emptyStats,
-  averageOf, meetsPartialFloor, recordCompleted, recordPartial, reverseRecord,
+  averageOf, formatAverage, meetsPartialFloor, recordCompleted, recordPartial, reverseRecord,
   resetBucket, parseStats, serializeStats,
 } from './averageStats';
 
@@ -25,6 +25,13 @@ describe('averageStats', () => {
     s = recordCompleted(s, 'solo:default', 150);
     expect(s['solo:default']).toEqual({ count: 3, sum: 450, best: 200, partialCount: 0 });
     expect(averageOf(s['solo:default'])).toBe(150);
+  });
+
+  it('formatAverage 는 소수 2자리로 표시(트레이 평균 줄과 같음)', () => {
+    expect(formatAverage(700383 / 3252)).toBe('215.37');
+    expect(formatAverage(215)).toBe('215.00');
+    expect(formatAverage(7966 / 37)).toBe('215.30');
+    expect(formatAverage(0)).toBe('0.00');
   });
 
   it('recordPartial 는 count/sum/partialCount 증가·best 불변', () => {

@@ -38,7 +38,26 @@ window.__ydT = (() => {
     };
     return s;
   }
-  return { $, collector, line, fits, sizeOf, key, setHelper, soloState, marks, stubFetch };
+  // 요소가 창 안에 다 보이는지(가로, 세로)
+  function inView(el) {
+    const r = el.getBoundingClientRect();
+    return r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight;
+  }
+  // 결과 화면 평균 줄 검사: 줄별 문구, 항목(.avg-seg)이 두 줄로 끊기지 않음, 한 줄 안 항목이 같은 높이, 창 안
+  function avgLineChecks(check, sel, want) {
+    const rows = [...$(sel).children];
+    const got = rows.map((r) => r.textContent);
+    check(sel + ' 줄 문구', got.join('|') === want.join('|'), got.join(' / '));
+    const segs = [...$(sel).querySelectorAll('.avg-seg')];
+    check(sel + ' 항목 안 줄바꿈 없음', segs.length > 0 && segs.every((s) => s.getClientRects().length === 1),
+      segs.map((s) => s.textContent + ':' + s.getClientRects().length).join(', '));
+    check(sel + ' 줄마다 한 줄', rows.every((r) => {
+      const tops = [...r.querySelectorAll('.avg-seg')].map((s) => Math.round(s.getBoundingClientRect().top));
+      return tops.every((t) => t === tops[0]);
+    }), rows.map((r) => r.getBoundingClientRect().height).join(','));
+    check(sel + ' 창 안', segs.every(inView), segs.map((s) => JSON.stringify(s.getBoundingClientRect())).join(' '));
+  }
+  return { $, collector, line, fits, sizeOf, key, setHelper, soloState, marks, stubFetch, inView, avgLineChecks };
 })();
 window.__ydTest = window.__ydTest || {};
 
@@ -199,7 +218,7 @@ window.__ydTest.solo = async () => {
 
 // ── 단계 governance: 실격 시점·유지·해제, 게임오버·평균·등록 2차 방어 (270×358) ──
 window.__ydTest.governance = async () => {
-  const { $, collector, key, setHelper, soloState, stubFetch } = window.__ydT;
+  const { $, collector, key, setHelper, soloState, stubFetch, inView, avgLineChecks } = window.__ydT;
   const { list, check } = collector();
   showScreen('solo');
   setSoloPreset('default');
@@ -276,6 +295,20 @@ window.__ydTest.governance = async () => {
   check('대조: 등록 UI 노출', $('#lb-name').style.display === '' && $('#lb-msg').textContent === '');
   check('대조: 평균 반영', avgCounted === true && bucket() !== before, bucket());
   check('대조: 배지 반영됨', $('#avg-line').textContent.endsWith('평균 반영됨'), $('#avg-line').textContent);
+  // j) 평균 줄: 소수 2자리, 줄 나눔, 항목 안 줄바꿈 없음, 창 안에 들어옴
+  const savedSolo = avgStats['solo:default'];
+  avgStats['solo:default'] = { count: 3252, sum: 700383, best: 524, partialCount: 3 }; // 215.3699...
+  renderAvg();
+  avgLineChecks(check, '#avg-line', ['내 평균 215.37', '3252판 (미완료 3)\u00a0· 최고 524', '평균 반영됨']);
+  check('평균 줄: 결과 카드 창 안', inView($('#over .overcard')), JSON.stringify($('#over .overcard').getBoundingClientRect()));
+  avgStats['solo:default'] = { count: 4, sum: 860, best: 300, partialCount: 0 };
+  renderAvg();
+  avgLineChecks(check, '#avg-line', ['내 평균 215.00', '4판\u00a0· 최고 300', '평균 반영됨']);
+  avgStats['solo:default'] = avgEmptyBucket();
+  renderAvg();
+  avgLineChecks(check, '#avg-line', ['기록 없음', '평균 반영됨']);
+  avgStats['solo:default'] = savedSolo;
+  renderAvg();
 
   // 정리
   reset();
@@ -285,7 +318,7 @@ window.__ydTest.governance = async () => {
 
 // ── 단계 mp: 표시 조건·값·메모·H 키·레이아웃·로비 줄·방 만들기·게임오버 게이트 (270×380) ──
 window.__ydTest.mp = async () => {
-  const { $, collector, line, fits, sizeOf, key, setHelper, marks, stubFetch } = window.__ydT;
+  const { $, collector, line, fits, sizeOf, key, setHelper, marks, stubFetch, inView, avgLineChecks } = window.__ydT;
   const { list, check } = collector();
   setHelper(true);
   await helperLoad('default');
@@ -397,6 +430,14 @@ window.__ydTest.mp = async () => {
   mpRoom = { ...baseRoom, status: 'finished', winnerSeat: 0, helperAllowed: false };
   initMpOver();
   check('비허용 방: 등록 UI 노출', $('#mp-lb-name').style.display === '' && $('#mp-lb-submit').style.display === '' && $('#mp-lb-msg').textContent === '');
+  // 평균 줄(멀티): 소수 2자리, 줄 나눔, 미완료 표시 없음
+  const savedMulti = avgStats['multi:default'], savedMpCounted = avgMpCounted;
+  avgStats['multi:default'] = { count: 37, sum: 7966, best: 351, partialCount: 0 }; // 215.2973...
+  avgMpCounted = true;
+  renderMpOver();
+  avgLineChecks(check, '#mp-avg-line', ['내 평균 215.30', '37판\u00a0· 최고 351', '평균 반영됨']);
+  check('멀티 평균 줄: 결과 카드 창 안', inView($('#mp-over .overcard')), JSON.stringify($('#mp-over .overcard').getBoundingClientRect()));
+  avgStats['multi:default'] = savedMulti; avgMpCounted = savedMpCounted;
 
   // 정리 — 솔로로 복귀
   mpRoom = null; mpPlayers = []; mySeat = null; mpUserId = null;

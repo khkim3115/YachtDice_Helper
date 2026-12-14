@@ -1,10 +1,11 @@
 import { RULE_PRESETS } from '../core/rules';
 import type { RulePresetId } from '../core/rules';
-import { averageOf, bucketKey } from '../core/averageStats';
+import { averageOf, bucketKey, formatAverage } from '../core/averageStats';
 import { useGameStore } from '../store/gameStore';
 import { useUpdateStore } from '../store/updateStore';
 import { LATEST_VERSION } from '../data/changelog';
 import type { ReactNode } from 'react';
+import { AvgItems } from './AvgItems';
 
 const PRESET_ORDER: RulePresetId[] = ['default', 'additional'];
 
@@ -165,9 +166,17 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
         <div className="setting-group avg-summary">
           <div className="t-name">내 평균 ({RULE_PRESETS[rulePreset].ko})</div>
           <div className="avg-line">
-            {avg === null
-              ? '기록 없음'
-              : `평균 ${Math.round(avg)} · ${bucket.count}판${bucket.partialCount ? ` (미완료 ${bucket.partialCount})` : ''} · 최고 ${bucket.best}`}
+            {avg === null ? (
+              '기록 없음'
+            ) : (
+              <AvgItems
+                items={[
+                  `평균 ${formatAverage(avg)}`,
+                  `${bucket.count}판${bucket.partialCount ? ` (미완료 ${bucket.partialCount})` : ''}`,
+                  `최고 ${bucket.best}`,
+                ]}
+              />
+            )}
           </div>
           <button
             className="ghost-btn"
