@@ -2424,6 +2424,8 @@ button:disabled {
 .avg-summary .avg-line { color: var(--muted); font-size: 13px; margin: 4px 0 8px; }
 .go-myavg { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 4px; }
 .go-avg-val { color: var(--text); font-weight: 600; }
+/* 평균 문구 항목(AvgItems): 항목 사이에서만 줄바꿈 */
+.avg-item { white-space: nowrap; }
 .go-avg-badge { font-size: 12px; color: var(--muted); border: 1px solid var(--muted); border-radius: 999px; padding: 1px 8px; }
 .go-avg-badge.on { color: var(--good); border-color: var(--good); }
 

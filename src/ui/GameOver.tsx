@@ -11,8 +11,9 @@ import {
   upperSubtotal,
 } from '../core/gameState';
 import { useGameStore } from '../store/gameStore';
-import { averageOf, bucketKey } from '../core/averageStats';
+import { averageOf, bucketKey, formatAverage } from '../core/averageStats';
 import { SubmitScoreModal } from './SubmitScoreModal';
+import { AvgItems } from './AvgItems';
 
 /** 기본 룰 최적 플레이 평균(사전계산 결과, src/precompute 출력). */
 const OPTIMAL_AVG = 192;
@@ -79,7 +80,11 @@ export function GameOver() {
         <div className="compare">{compare}</div>
 
         <div className="go-myavg">
-          {avg !== null && <span className="go-avg-val">내 평균 {Math.round(avg)} · {bucket.count}판</span>}
+          {avg !== null && (
+            <span className="go-avg-val">
+              <AvgItems items={[`내 평균 ${formatAverage(avg)}`, `${bucket.count}판`]} />
+            </span>
+          )}
           <span className={`go-avg-badge ${avgRecorded ? 'on' : ''}`}>{avgBadge}</span>
         </div>
 

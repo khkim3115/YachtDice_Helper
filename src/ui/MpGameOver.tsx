@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { RULE_PRESETS } from '../core/rules';
 import { grandTotal } from '../core/gameState';
-import { averageOf, bucketKey } from '../core/averageStats';
+import { averageOf, bucketKey, formatAverage } from '../core/averageStats';
 import { useAppStore } from '../store/appStore';
 import { useMultiplayerStore } from '../store/multiplayerStore';
 import { loadStats } from '../store/averageStorage';
 import { SubmitScoreModal } from './SubmitScoreModal';
 import { RuleTag } from './RuleTag';
+import { AvgItems } from './AvgItems';
 
 export function MpGameOver() {
   const setScreen = useAppStore((s) => s.setScreen);
@@ -75,7 +76,9 @@ export function MpGameOver() {
 
         {myAvg && myAvg.avg !== null && (
           <div className="go-myavg">
-            <span className="go-avg-val">내 멀티 평균 {Math.round(myAvg.avg)} · {myAvg.count}판 · 최고 {myAvg.best}</span>
+            <span className="go-avg-val">
+              <AvgItems items={[`내 멀티 평균 ${formatAverage(myAvg.avg)}`, `${myAvg.count}판`, `최고 ${myAvg.best}`]} />
+            </span>
           </div>
         )}
 

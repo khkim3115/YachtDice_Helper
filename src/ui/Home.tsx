@@ -3,11 +3,12 @@ import { RULE_PRESETS } from '../core/rules';
 import type { RulePresetId } from '../core/rules';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { loadMpRulePreset, saveMpRulePreset } from '../lib/mpRulePref';
-import { averageOf, bucketKey } from '../core/averageStats';
+import { averageOf, bucketKey, formatAverage } from '../core/averageStats';
 import { useAppStore } from '../store/appStore';
 import { useGameStore } from '../store/gameStore';
 import { useMultiplayerStore } from '../store/multiplayerStore';
 import { DownloadCards } from './DownloadCards';
+import { AvgItems } from './AvgItems';
 import { Header } from './Header';
 
 const MAX_OPTIONS = [2, 3, 4];
@@ -72,9 +73,13 @@ export function Home() {
           <span className="hs-text">
             <b>혼자 하기</b>
             <small>
-              {soloAvg === null
-                ? '최적 EV 헬퍼와 함께 점수 도전'
-                : `내 평균 ${Math.round(soloAvg)} · ${soloBucket.count}판 · 최고 ${soloBucket.best}`}
+              {soloAvg === null ? (
+                '최적 EV 헬퍼와 함께 점수 도전'
+              ) : (
+                <AvgItems
+                  items={[`내 평균 ${formatAverage(soloAvg)}`, `${soloBucket.count}판`, `최고 ${soloBucket.best}`]}
+                />
+              )}
             </small>
           </span>
         </button>

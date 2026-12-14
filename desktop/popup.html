@@ -294,7 +294,9 @@
       .mp-chat-input .lb-input { min-width: 0; }
       .mp-chat-input .lb-btn { flex: 0 0 auto; padding: 5px 7px; }
 
-      .avg-line { font-size: 12px; color: var(--mut); margin: 6px 0; }
+      /* 평균 줄: 평균 / 판수와 최고 / 이번 판 반영 여부를 줄마다 나눔. 항목 안에서는 줄바꿈 안 함 */
+      .avg-line { font-size: 12px; color: var(--mut); margin: 6px 0; padding: 0 10px; line-height: 1.45; }
+      .avg-line .avg-seg { white-space: nowrap; }
       .avg-inc { font-size: 12px; color: var(--mut); display: flex; gap: 6px; align-items: center; justify-content: center; }
       /* 평균 집계 체크박스(#76): 기본 파랑 대신 테마 강조색(무채색), 다크 테마면 다크 컨트롤 */
       .avg-inc input { accent-color: var(--emph); color-scheme: dark; }
@@ -961,16 +963,35 @@
         renderHelper(); // 헬퍼 요약 줄·표시(#69) — #dice/#cats 를 다시 그린 뒤 덧입힌다.
       }
 
+      // 결과 화면 평균 줄(솔로, 멀티 공용). 평균은 소수 2자리.
+      // 줄 구성: '내 평균 215.37' / '3252판 (미완료 3) · 최고 524' / 반영 배지. 항목(.avg-seg) 사이에서만 줄바꿈함
+      function renderAvgLine(el, b, withPartial, badge) {
+        var lines = b.count > 0
+          ? [['내 평균 ' + (b.sum / b.count).toFixed(2)],
+             [b.count + '판' + (withPartial && b.partialCount ? ' (미완료 ' + b.partialCount + ')' : ''), '최고 ' + b.best]]
+          : [['기록 없음']];
+        lines.push([badge]);
+        el.textContent = '';
+        lines.forEach(function (segs) {
+          var row = document.createElement('div');
+          segs.forEach(function (s, i) {
+            // 구분점은 앞 항목에 붙임(줄 첫머리에 오지 않게 앞은 줄바꿈 없는 공백)
+            if (i) row.appendChild(document.createTextNode('\u00a0· '));
+            var sp = document.createElement('span');
+            sp.className = 'avg-seg';
+            sp.textContent = s;
+            row.appendChild(sp);
+          });
+          el.appendChild(row);
+        });
+      }
       function renderAvg() {
         var el = document.getElementById('avg-line'); if (!el) return;
         var b = avgStats['solo:' + soloPreset] || avgEmptyBucket();
-        var avg = b.count > 0 ? Math.round(b.sum / b.count) : null;
         // 포함 ON 인데 미반영 = 헬퍼·되돌리기를 쓴(순수하지 않은) 게임.
         var why = helperUsed && undoUsed ? '헬퍼·되돌리기' : helperUsed ? '헬퍼' : '되돌리기';
         var badge = avgCounted ? '평균 반영됨' : (avgIncludeThisGame ? '평균 미반영(' + why + ')' : '평균 미반영(연습)');
-        el.textContent = (avg === null ? '기록 없음'
-          : '내 평균 ' + avg + ' · ' + b.count + '판' + (b.partialCount ? ' (미완료 ' + b.partialCount + ')' : '') + ' · 최고 ' + b.best)
-          + ' · ' + badge;
+        renderAvgLine(el, b, true, badge);
       }
       (function () {
         var inc = document.getElementById('avg-include');
@@ -1862,9 +1883,8 @@
         if (avgEl) {
           const mk = 'multi:' + (room.rulePreset === 'additional' ? 'additional' : 'default');
           const b = avgStats[mk] || avgEmptyBucket();
-          const avg = b.count > 0 ? Math.round(b.sum / b.count) : null;
           const badge = avgMpCounted ? '평균 반영됨' : (avgMpIncludeThisGame ? '평균 미반영(헬퍼 허용 방)' : '평균 미반영(연습)');
-          avgEl.textContent = (avg === null ? '기록 없음' : '내 평균 ' + avg + ' · ' + b.count + '판 · 최고 ' + b.best) + ' · ' + badge;
+          renderAvgLine(avgEl, b, false, badge);
         }
       }
       async function mpSubmitScore() {

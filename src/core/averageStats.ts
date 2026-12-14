@@ -51,6 +51,11 @@ export function averageOf(bucket: AvgBucket): number | null {
   return bucket.count > 0 ? bucket.sum / bucket.count : null;
 }
 
+/** 평균 표시 문자열. 소수 2자리(트레이 popup.html renderAvgLine 과 같음). */
+export function formatAverage(avg: number): string {
+  return avg.toFixed(2);
+}
+
 /** filledCount 가 floor 이상이면 부분 집계 대상. */
 export function meetsPartialFloor(filledCount: number): boolean {
   return filledCount >= MIN_PARTIAL_CATEGORIES;
